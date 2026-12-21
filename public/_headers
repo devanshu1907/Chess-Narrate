@@ -1,8 +1,9 @@
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
-https://chessnarrate.pages.dev/*
+
+https://chess-narrate.pages.dev/*
   X-Robots-Tag: noindex
 
-https://:subdomain.chessnarrate.pages.dev/*
+https://:subdomain.chess-narrate.pages.dev/*
   X-Robots-Tag: noindex
