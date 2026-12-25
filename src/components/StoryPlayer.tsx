@@ -470,9 +470,10 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
 
   // Re-generate commentary when move index or personality changes
   useEffect(() => {
-    // If a challenge is active for the NEXT move, we show the challenge hint, not the narration for current move.
+    // If the NEXT move is a challenge, we show the challenge hint, not the narration for current move.
+    // Don't check isChallengeActive here: it is still false in the pass where the effect above sets the hint.
     const nextMove = currentMoveIndex + 1;
-    if (currentMoveIndex >= 0 && nextMove < moves.length && story.challengeMoves.includes(nextMove) && isChallengeActive) {
+    if (currentMoveIndex >= 0 && nextMove < moves.length && story.challengeMoves.includes(nextMove)) {
       return;
     }
 
