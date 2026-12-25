@@ -143,6 +143,7 @@ export default function ChessInterface() {
   const chartPathRef = useRef<SVGPathElement>(null);
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
+  const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
   const tempScoreRef = useRef<number>(0);
   const tempIsMateRef = useRef<boolean>(false);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -242,9 +243,13 @@ export default function ChessInterface() {
         const activeColor = finishedFen.split(' ')[1] || 'w';
         const normalizedScore = activeColor === 'w' ? rawScore : -rawScore;
 
-        setEvalCache(prev => ({ ...prev, [finishedFen]: normalizedScore }));
-        setBestMovesCache(prev => ({ ...prev, [finishedFen]: bestMove }));
+        // A cancelled search stopped early, so its answer is thrown away
+        if (!discardRef.current) {
+          setEvalCache(prev => ({ ...prev, [finishedFen]: normalizedScore }));
+          setBestMovesCache(prev => ({ ...prev, [finishedFen]: bestMove }));
+        }
         
+        discardRef.current = false;
         evaluatingFenRef.current = null;
         setEngineStatus('ready');
       }
@@ -318,6 +323,15 @@ export default function ChessInterface() {
     }
   }, [evalQueue, engineStatus]);
 
+  // Stop the running search and throw away its answer. The engine only becomes 'ready' again
+  // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
+  const cancelSearch = () => {
+    if (!evaluatingFenRef.current || !workerRef.current) return;
+    if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
+    discardRef.current = true;
+    workerRef.current.postMessage('stop');
+  };
+
   // Prioritize active FENs to evaluate immediately
   const prioritizeEvaluation = (fen: string) => {
     if (evalCache[fen] !== undefined) return;
@@ -326,11 +340,8 @@ export default function ChessInterface() {
     setEvalQueue(prev => [fen, ...prev.filter(f => f !== fen)]);
 
     // Interrupt current evaluation if it is running and is NOT this fen
-    if (engineStatus === 'evaluating' && evaluatingFenRef.current !== fen && workerRef.current) {
-      if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-      workerRef.current.postMessage('stop');
-      evaluatingFenRef.current = null;
-      setEngineStatus('ready');
+    if (engineStatus === 'evaluating' && evaluatingFenRef.current !== fen) {
+      cancelSearch();
     }
   };
 
@@ -840,11 +851,7 @@ export default function ChessInterface() {
       }
 
       // Interrupt any current evaluation
-      if (workerRef.current) {
-        if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-        workerRef.current.postMessage('stop');
-        evaluatingFenRef.current = null;
-      }
+      cancelSearch();
 
       setMoves(movesWithFen);
       setLoadedFenStart(SAMPLE_FEN);
@@ -882,11 +889,7 @@ export default function ChessInterface() {
       tempChess.load(cleanFen); // Throws if invalid
 
       // Interrupt any current evaluation
-      if (workerRef.current) {
-        if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-        workerRef.current.postMessage('stop');
-        evaluatingFenRef.current = null;
-      }
+      cancelSearch();
 
       setMoves([]);
       setLoadedFenStart(cleanFen);
