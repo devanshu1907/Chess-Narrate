@@ -4,6 +4,7 @@ import { Chessboard } from 'react-chessboard';
 import type { StoryGame, MoveQuality } from '../data/stories';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
+import { useBoardKeys } from '../lib/keys';
 
 // ── Move quality helpers ──────────────────────────────────────────────────────
 
@@ -603,15 +604,16 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
     setNarratorText(completionMsg[personality]);
   };
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') stepForward();
-      else if (e.key === 'ArrowLeft') stepBackward();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentMoveIndex, isChallengeActive, moves, isCompleted]);
+  const flipBoard = () => setBoardOrientation(o => o === 'white' ? 'black' : 'white');
+  const canAutoPlay = !isChallengeActive && currentMoveIndex < moves.length - 1;
+  const toggleAutoPlay = () => setIsAutoPlaying(!isAutoPlaying);
+
+  useBoardKeys({
+    back: stepBackward,
+    forward: stepForward,
+    flip: flipBoard,
+    play: canAutoPlay ? toggleAutoPlay : undefined,
+  });
 
   // Move list highlighting
   const lastMove = currentMoveIndex >= 0 ? moves[currentMoveIndex] : null;
@@ -747,7 +749,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 onClick={stepBackward}
                 disabled={currentMoveIndex <= -1 || isChallengeActive}
                 className="p-2 rounded-sm border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
-                title="Previous move"
+                title="Previous move (Left arrow)"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6"></path></svg>
               </button>
@@ -759,7 +761,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                     ? 'border-brand-accent bg-brand-accent/15 text-brand-accent hover:bg-brand-accent/25 animate-pulse font-semibold px-3'
                     : 'border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body'
                 }`}
-                title={currentMoveIndex >= moves.length - 1 && !isCompleted ? "Finish Story" : "Next move"}
+                title={currentMoveIndex >= moves.length - 1 && !isCompleted ? "Finish Story" : "Next move (Right arrow)"}
               >
                 {currentMoveIndex >= moves.length - 1 && !isCompleted ? (
                   <span className="text-[10px] font-mono tracking-tight flex items-center gap-1 uppercase">
@@ -770,18 +772,14 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 )}
               </button>
               <button
-                onClick={() => {
-                  if (!isChallengeActive && currentMoveIndex < moves.length - 1) {
-                    setIsAutoPlaying(!isAutoPlaying);
-                  }
-                }}
-                disabled={isChallengeActive || currentMoveIndex >= moves.length - 1}
+                onClick={toggleAutoPlay}
+                disabled={!canAutoPlay}
                 className={`p-2 rounded-sm border transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                   isAutoPlaying
                     ? 'border-brand-accent bg-brand-accent/10 text-brand-accent'
                     : 'border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body'
                 }`}
-                title={isAutoPlaying ? 'Pause autoplay' : 'Start autoplay'}
+                title={isAutoPlaying ? 'Pause autoplay (Space)' : 'Start autoplay (Space)'}
               >
                 {isAutoPlaying ? (
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10 9v6m4-6v6"></path></svg>
@@ -791,9 +789,9 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
               </button>
             </div>
             <button
-              onClick={() => setBoardOrientation(o => o === 'white' ? 'black' : 'white')}
+              onClick={flipBoard}
               className="p-2 rounded-sm border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body transition-colors cursor-pointer"
-              title="Flip board"
+              title="Flip board (F)"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"></path></svg>
             </button>

@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
+import { useBoardKeys } from '../lib/keys';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
@@ -474,6 +475,8 @@ export default function ChessInterface() {
   // Listen for turn shifts to trigger AI player
   useEffect(() => {
     if (gameMode !== 'play' || gameStatus !== 'active' || isAiThinking) return;
+    // Looking back at an earlier move is not a new turn, and a reply there would erase the rest of the game
+    if (currentMoveIndex !== moves.length - 1) return;
 
     const tempChess = new Chess(loadedFenStart);
     for (let i = 0; i <= currentMoveIndex; i++) {
@@ -962,6 +965,7 @@ export default function ChessInterface() {
 
   // Jump to specific index in moves history
   const jumpToMove = (index: number) => {
+    if (isAiThinking) return; // its reply belongs to the position on the board now
     setIsPlaying(false);
     if (index < -1 || index >= moves.length) return;
     setCurrentMoveIndex(index);
@@ -972,6 +976,14 @@ export default function ChessInterface() {
     }
   };
 
+  const flipBoard = () => setBoardOrientation(prev => prev === 'white' ? 'black' : 'white');
+
+  useBoardKeys({
+    back: () => jumpToMove(currentMoveIndex - 1),
+    forward: () => jumpToMove(currentMoveIndex + 1),
+    flip: flipBoard,
+    play: moves.length > 0 ? () => setIsPlaying(!isPlaying) : undefined,
+  });
 
   // Tap a piece to see its moves, then tap where it should go
   const handleSquareClick = (square: string) => {
@@ -1954,6 +1966,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             onClick={() => jumpToMove(currentMoveIndex - 1)}
             disabled={currentMoveIndex === -1}
             className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            title="Previous move (Left arrow)"
             aria-label="Go to previous move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1966,6 +1979,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             <button
               onClick={() => setIsPlaying(!isPlaying)}
               className="max-sm:flex-1 max-sm:h-9 justify-center px-2.5 sm:px-4 py-1.5 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden flex items-center gap-1.5"
+              title={isPlaying ? "Pause (Space)" : "Autoplay (Space)"}
               aria-label={isPlaying ? "Pause autoplay" : "Play autoplay"}
             >
               {isPlaying ? (
@@ -1989,9 +2003,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           {/* Flip Board Button */}
           <button
-            onClick={() => setBoardOrientation(prev => prev === 'white' ? 'black' : 'white')}
+            onClick={flipBoard}
             className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
-            title="Flip Board"
+            title="Flip Board (F)"
             aria-label="Flip board orientation"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2003,6 +2017,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             onClick={() => jumpToMove(currentMoveIndex + 1)}
             disabled={moves.length === 0 || currentMoveIndex === moves.length - 1}
             className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            title="Next move (Right arrow)"
             aria-label="Go to next move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
