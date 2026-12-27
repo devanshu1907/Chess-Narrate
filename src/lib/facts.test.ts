@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { STORIES } from '../data/stories';
+import PUZZLES from './fixtures/tactic-puzzles.json'; // from Lichess, which labels them (CC0)
 import { moveFacts, type Facts, type PieceAt } from './facts';
 
 const FRIED_LIVER = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5';
@@ -197,3 +198,47 @@ it('writes a sheet that agrees with itself for every move of every story', () =>
     }
   }
 }, 30_000);
+
+// 200 puzzles labelled fork, pin or skewer, then 50 with none of them. None was used to write the detectors.
+describe('Lichess puzzles', () => {
+  // Everything seen in the moves the solver plays, which are the first, third, fifth...
+  const seen = ({ fen, moves }: { fen: string; moves: string }) => {
+    const chess = new Chess(fen);
+    return new Set(moves.split(' ').flatMap((uci, i) => {
+      const { before, san } = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+      return i % 2 === 0 ? moveFacts(before, san).tactics.map(({ kind }) => kind as string) : [];
+    }));
+  };
+
+  it('finds the tactic in 9 out of 10', () => {
+    const labelled = PUZZLES.filter(({ tactics }) => tactics.length > 0);
+    expect(labelled).toHaveLength(200);
+    const found = labelled.filter((puzzle) => puzzle.tactics.every((tactic) => seen(puzzle).has(tactic)));
+    expect(found.length).toBeGreaterThanOrEqual(180);
+  }, 30_000);
+
+  it('stays quiet when there is none', () => {
+    const quiet = PUZZLES.filter(({ tactics }) => tactics.length === 0);
+    expect(quiet).toHaveLength(50);
+    expect(quiet.filter((puzzle) => seen(puzzle).size > 0).map(({ id }) => id)).toEqual([]);
+  }, 30_000);
+});
+
+describe('tactics by name', () => {
+  const tactics = (facts: Facts) => facts.tactics.map((t) =>
+    `${t.kind} ${short(t.by)}: ${(t.kind === 'fork' ? t.targets : [t.kind === 'pin' ? t.pinned : t.front, t.behind]).map(short).join(' ')}`);
+
+  it('names the pieces in a fork, a pin and a skewer', () => {
+    expect(tactics(from('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'Nc7+'))).toEqual(['fork Nc7: ke8 ra8']);
+    expect(tactics(from('4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1', 'Bb5'))).toEqual(['pin Bb5: nc6 ke8']);
+    expect(tactics(from('q7/8/8/3k4/8/8/8/4KB2 w - - 0 1', 'Bg2+'))).toEqual(['skewer Bg2: kd5 qa8']);
+  });
+
+  it('does not call it a fork when the forking piece is simply lost', () => {
+    expect(tactics(from('r3k3/3q4/8/3N4/8/8/8/4K3 w - - 0 1', 'Nc7+'))).toEqual([]);
+  });
+
+  it('does not call it a skewer when the king can step aside and keep guarding', () => {
+    expect(tactics(from('8/3k4/p7/6R1/1P6/4N1p1/4Kp2/1r6 b - - 3 62', 'Re1+'))).toEqual([]);
+  });
+});
