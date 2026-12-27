@@ -50,7 +50,8 @@ export function unlockSoundsOnTap() {
   return () => events.forEach((event) => window.removeEventListener(event, unlock, true));
 }
 
-export async function playSound(name: ChessSound) {
+// Out loud, or into a recording if it is given one
+export async function playSound(name: ChessSound, into?: AudioNode) {
   if (!context) return; // nobody has tapped yet, so the browser wouldn't play it anyway
   const asked = performance.now();
   try {
@@ -58,7 +59,7 @@ export async function playSound(name: ChessSound) {
     if (performance.now() - asked > TOO_LATE) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(into ?? context.destination);
     source.start();
   } catch (error) {
     console.warn('Could not play a sound:', error);

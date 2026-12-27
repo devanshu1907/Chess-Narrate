@@ -12,13 +12,14 @@ interface Props {
   side: Side | null; // the one this broadcast cheered for
   pieces: PieceRenderObject;
   onReplay: () => void;
+  onClip?: () => void; // left out if this browser can't record
 }
 
 const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const count = (amount: number, thing: string) => `${amount} ${thing}${amount === 1 ? '' : 's'}`;
 
 // The turning point, the star piece, one lesson and a link to each side's story
-export default function EndCard({ game, beats, details, side, pieces, onReplay }: Props) {
+export default function EndCard({ game, beats, details, side, pieces, onReplay, onClip }: Props) {
   const { headline, turningPoint, star, lesson } = useMemo(() => endCard(game, beats, details), [game, beats, details]);
   const [copied, setCopied] = useState<Side | null>(null);
 
@@ -91,7 +92,10 @@ export default function EndCard({ game, beats, details, side, pieces, onReplay }
         <p role="status" className="sr-only">{copied && 'Link copied'}</p>
       </div>
 
-      <button onClick={onReplay} className={`${button} ${quiet} self-start`}>Watch again</button>
+      <div className="flex flex-wrap gap-2">
+        {onClip && <button onClick={onClip} className={`${button} ${quiet}`}>Make a clip</button>}
+        <button onClick={onReplay} className={`${button} ${quiet}`}>Watch again</button>
+      </div>
     </section>
   );
 }
