@@ -2036,16 +2036,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {/* Chessboard & Eval Bar Container */}
           <div className="flex gap-2 sm:gap-4 items-stretch w-full max-w-[500px] h-auto">
             
-            {/* Vertical Evaluation Bar */}
-            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-brand-primary border border-brand-hairline overflow-hidden select-none shadow-lvl1">
+            {/* Vertical Evaluation Bar: fixed colours, because white always means White in both themes */}
+            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-[#262626] border border-brand-hairline overflow-hidden select-none shadow-lvl1">
               {/* White advantage fill (animating height from bottom via Framer Motion) */}
               <motion.div 
-                className="absolute bottom-0 left-0 right-0 bg-brand-on-primary" 
+                className="absolute bottom-0 left-0 right-0 bg-[#f4f4f4]" 
                 animate={{ height: `${evalPercent}%` }}
                 transition={{ type: 'spring', stiffness: 85, damping: 16 }}
               />
               {/* Numeric Evaluation text overlay (vertical) */}
-              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-brand-on-primary select-none">
+              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
                 {displayEval}
               </div>
               
