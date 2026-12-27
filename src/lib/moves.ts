@@ -8,6 +8,7 @@ export interface MoveItem {
   fen: string; // the position after the move
   isOnlyMove: boolean; // no other move was legal
   isSacrifice: boolean;
+  clock?: number; // seconds this player had left after the move, if the PGN says
 }
 
 // The king is never captured, so his value only makes him the last one to join an exchange
