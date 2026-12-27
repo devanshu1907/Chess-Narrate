@@ -44,7 +44,7 @@ function list(pieces: PieceAt[]) {
 }
 
 // The move as a commentator says it: "Knight takes f7", "White castles kingside"
-function readAloud(facts: Facts) {
+export function readAloud(facts: Facts) {
   if (facts.castled) return `${SIDE[facts.moved.color]} castles ${facts.castled}`;
   const piece = facts.promoted ? 'pawn' : PIECE[facts.moved.type];
   const isEnPassant = facts.captured && facts.captured.square !== facts.moved.square;
@@ -59,7 +59,7 @@ const lossOf = (target: AttackedPiece) =>
   isWorth(target) - (target.defenders.length ? isWorth(target.attackers[0]) : 0);
 
 // The mover's piece that costs the most if it's taken. Null if the move won at least as much itself.
-function findLoose(facts: Facts): AttackedPiece | null {
+export function findLoose(facts: Facts): AttackedPiece | null {
   const taken = facts.captured ? isWorth(facts.captured) : 0;
   return facts.attacked
     .filter((target) => target.color === facts.moved.color && target.type !== 'p' && lossOf(target) > taken)
@@ -168,7 +168,7 @@ function describe(beat: Beat, game: BeatGame) {
 }
 
 // Null if a blank has nothing to go in it
-function fill(line: string, blanks: Blanks): string | null {
+export function fillLine(line: string, blanks: Blanks): string | null {
   let isComplete = true;
   const text = line.replace(/\{(\w+)\}/g, (_, blank: Blank) => {
     const value = blanks[blank];
@@ -191,7 +191,7 @@ export function commentate(game: BeatGame): Commentary[] {
   const say = <T extends string>(lines: Record<T, string[]>, topics: T[], blanks: Blanks): string => {
     for (const topic of topics) {
       const ready = lines[topic].flatMap((line) => {
-        const text = used.has(line) ? null : fill(line, blanks);
+        const text = used.has(line) ? null : fillLine(line, blanks);
         return text ? [{ line, text }] : [];
       });
       if (!ready.length) continue;

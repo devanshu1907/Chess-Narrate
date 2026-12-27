@@ -14,6 +14,9 @@ export function soundFor(move: { san: string; fen: string }): ChessSound {
 }
 
 let context: AudioContext | null = null;
+
+// Null until the first tap
+export const audioContext = () => context;
 const buffers: Partial<Record<ChessSound, Promise<AudioBuffer>>> = {};
 
 function load(ctx: AudioContext, name: ChessSound) {
