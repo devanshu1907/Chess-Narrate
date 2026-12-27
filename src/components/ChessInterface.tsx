@@ -4,6 +4,7 @@ import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 import { useBoardKeys } from '../lib/keys';
+import { flushSync } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
@@ -32,8 +33,12 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
+// The one sentence a new visitor sees. The homepage also shows it while this component loads.
+export const HEADLINE = 'Paste your chess game and get a comment on every move.';
+
 export default function ChessInterface() {
   const look = useLook();
+  const [hasStarted, setHasStarted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
   const [inputText, setInputText] = useState('');
   const [error, setError] = useState('');
@@ -1772,10 +1777,21 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
+  const isStartScreen = !hasStarted && moves.length === 0;
+
+  const startPlaying = () => {
+    setHasStarted(true);
+    setGameMode('play');
+    handleStartPlayGame();
+  };
+
   return (
     <div className="w-full flex flex-col gap-6 max-sm:gap-2">
+      {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
+
       {/* Mode Selection Tabs */}
-      <div className="flex gap-2 sm:border-b border-brand-hairline sm:pb-4 select-none">
+      {!isStartScreen && <div className="flex gap-2 sm:border-b border-brand-hairline sm:pb-4 select-none">
         <button
           onClick={() => {
             setGameMode('analysis');
@@ -1791,10 +1807,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           Analysis Board
         </button>
         <button
-          onClick={() => {
-            setGameMode('play');
-            handleStartPlayGame();
-          }}
+          onClick={startPlaying}
           className={`px-5 py-2 rounded-pill text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
             gameMode === 'play'
               ? 'bg-brand-primary text-brand-on-primary shadow-sm'
@@ -1803,7 +1816,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         >
           Play Against AI
         </button>
-      </div>
+      </div>}
 
       {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
       {pgnEvalPercent < 100 && (
@@ -1827,7 +1840,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start w-full min-w-0">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-8 w-full min-w-0 ${
+        isStartScreen ? 'max-sm:gap-6 content-start lg:content-center items-center min-h-[calc(100dvh-8rem)]' : 'items-start'
+      }`}>
         
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div className="lg:col-span-7 flex flex-col items-center w-full min-w-0">
@@ -1919,6 +1934,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>
 
  
+        {!isStartScreen && <>
         {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
         <div className="flex items-center gap-1 sm:gap-2 sm:mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline sm:rounded-md sm:p-2 justify-center shadow-lvl2 max-sm:order-last max-sm:sticky max-sm:bottom-0 max-sm:z-30 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:border-x-0">
           <button
@@ -2038,9 +2054,31 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
  
         {/* Winning chances graph */}
         {renderEvalChart()}
+        </>}
       </div>
+
+      {isStartScreen ? (
+        <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
+          <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
+          <button
+            onClick={() => {
+              flushSync(() => setHasStarted(true)); // the box has to exist before it can take the cursor
+              document.getElementById('chess-input')?.focus();
+            }}
+            className="px-8 py-3 rounded-pill text-base font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+          >
+            Analyze a game
+          </button>
+          <button
+            onClick={startPlaying}
+            className="py-2 text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs cursor-pointer"
+          >
+            or play against the computer
+          </button>
+        </div>
+      ) : (
  
-      {/* RIGHT COLUMN: AI Narrator, Inputs & Move history */}
+      /* RIGHT COLUMN: AI Narrator, Inputs & Move history */
       <div className="lg:col-span-5 flex flex-col gap-6 w-full min-w-0">
         
         {/* AI NARRATOR BOX (Desktop) */}
@@ -2386,6 +2424,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
  
       </div>
+      )}
  
     </div>
   </div>
