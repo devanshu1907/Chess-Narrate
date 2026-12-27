@@ -12,7 +12,7 @@ export interface MoveItem {
 }
 
 // The king is never captured, so his value only makes him the last one to join an exchange
-const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+export const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
 // Captures on this square with the cheapest piece that legally can, so a pinned piece doesn't count
 function captureOn(chess: Chess, square: Square): Move | null {
