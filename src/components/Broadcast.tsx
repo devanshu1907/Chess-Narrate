@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { BeatGame } from '../lib/beats';
+import { canRecord } from '../lib/clipVideo';
 import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
@@ -14,6 +15,7 @@ import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
 import { hush, loadVoices, speak, unlockVoices, type Speaker } from '../lib/voices';
 import { askLine, findStops, isRight, judgeAttempt, verdictLine, type Attempt } from '../lib/yourMove';
+import ClipMaker from './ClipMaker';
 import EndCard from './EndCard';
 import PromotionPicker from './PromotionPicker';
 
@@ -70,6 +72,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   const [attempt, setAttempt] = useState<Attempt | null>(null); // the viewer's move, while it is on the board
   const [selected, setSelected] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<{ from: string; to: string } | null>(null);
+  const [isMakingClip, setIsMakingClip] = useState(false);
   const [hasVoices, setHasVoices] = useState(true);
   const voicesOn = useSwitch('chess-broadcast-voices');
   const pulseOn = useSwitch('chess-broadcast-pulse');
@@ -308,8 +311,18 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
           <button onClick={onClose} className={quiet}>Close</button>
         </div>
 
-        {phase === 'done' ? (
-          <EndCard game={game} beats={show.commentary} details={details} side={side} pieces={look.pieceSet} onReplay={restart} />
+        {phase === 'done' && isMakingClip ? (
+          <ClipMaker game={game} commentary={show.commentary} details={details} orientation={orientation} look={look} onBack={() => setIsMakingClip(false)} />
+        ) : phase === 'done' ? (
+          <EndCard
+            game={game}
+            beats={show.commentary}
+            details={details}
+            side={side}
+            pieces={look.pieceSet}
+            onReplay={restart}
+            onClip={canRecord() ? () => setIsMakingClip(true) : undefined}
+          />
         ) : (
           <>
             <div
