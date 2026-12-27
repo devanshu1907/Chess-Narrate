@@ -46,7 +46,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Text-to-Speech (TTS)**: Leverages browser `SpeechSynthesis` to narrate comments. Voice rates and pitches are tailored to fit the narrator's personality (e.g., a pirate voice is deeper and slower). Supports an `Auto-Speak` toggle on move changes.
 
 ### 4. Game Analytics & Visualizations
-* **Interactive Evaluation Chart**: An SVG line chart plotting the engine's evaluation score throughout the match. Clicking any point on the chart lets the user jump to that specific position on the board.
+* **Winning Chances Graph**: An SVG line chart plotting White's winning chances throughout the match, with a mark on the turning point. Clicking any point on the chart lets the user jump to that specific position on the board.
 * **Game Statistics Dashboard**: Live metrics counting the number of *Excellent/Best*, *Good*, *Inaccuracy*, *Mistake*, and *Blunder* moves played by each side.
 
 ### 5. Utility & Navigation Controls

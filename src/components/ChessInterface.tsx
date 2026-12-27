@@ -86,7 +86,6 @@ export default function ChessInterface() {
   const workerRef = useRef<Worker | null>(null);
   const aiWorkerRef = useRef<Worker | null>(null);
   const chartPathRef = useRef<SVGPathElement>(null);
-  const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
   const evaluatingDepthRef = useRef(0);
   const evaluatingLinesRef = useRef(1);
@@ -586,62 +585,34 @@ export default function ChessInterface() {
     return () => clearInterval(interval);
   }, [narratorText]);
 
-  // Compute chart path for Anime.js animation
-  const getChartPathD = () => {
-    if (moves.length === 0) return '';
-    const width = 500;
-    const height = 120;
-    const padding = 15;
-    const points: { x: number; y: number }[] = [];
-    
-    const startScoreVal = evalCache[loadedFenStart];
-    const startScore = startScoreVal !== undefined ? Math.max(-800, Math.min(800, startScoreVal)) / 100 : 0;
-    points.push({
-      x: padding,
-      y: height / 2 - (startScore / 8) * (height / 2 - padding)
-    });
-    
-    moves.forEach((move, idx) => {
-      const scoreVal = evalCache[move.fen];
-      const score = scoreVal !== undefined ? Math.max(-800, Math.min(800, scoreVal)) / 100 : 0;
-      const x = padding + (idx + 1) * ((width - padding * 2) / moves.length);
-      const y = height / 2 - (score / 8) * (height / 2 - padding);
-      points.push({ x, y });
-    });
-    
-    let pathD = '';
-    points.forEach((pt, i) => {
-      if (i === 0) pathD += `M ${pt.x} ${pt.y}`;
-      else pathD += ` L ${pt.x} ${pt.y}`;
-    });
-    return pathD;
-  };
+  // The graph shows White's winning chances: the top edge is a win for White, the bottom one for Black
+  const chartWidth = 500;
+  const chartHeight = 120;
+  const chartPadding = 15;
+  const chartPoints = [loadedFenStart, ...moves.map(m => m.fen)].map((fen, i) => {
+    const score = evalCache[fen];
+    const chance = score === undefined ? null : winChance(score);
+    return {
+      index: i - 1,
+      chance,
+      x: chartPadding + i * ((chartWidth - chartPadding * 2) / Math.max(1, moves.length)),
+      y: chartPadding + (1 - (chance ?? 50) / 100) * (chartHeight - chartPadding * 2), // level until it has a score
+    };
+  });
+  const chartPathD = moves.length === 0 ? '' : chartPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ');
 
-  const chartPathD = getChartPathD();
-
+  // Slide the line to its new scores. Only this effect sets the path, and a newer score stops the slide in progress,
+  // so the line always ends on its dots. With a different number of moves there is nothing to slide between.
   useEffect(() => {
-    if (!chartPathD) {
-      prevChartPathRef.current = '';
+    const path = chartPathRef.current;
+    if (!path) return;
+    const shown = path.getAttribute('d') ?? '';
+    if (shown.split('L').length !== chartPathD.split('L').length) {
+      path.setAttribute('d', chartPathD);
       return;
     }
-    if (chartPathRef.current) {
-      if (!prevChartPathRef.current) {
-        chartPathRef.current.setAttribute('d', chartPathD);
-        prevChartPathRef.current = chartPathD;
-      } else {
-        animate(chartPathRef.current, {
-          d: [
-            { value: prevChartPathRef.current },
-            { value: chartPathD }
-          ],
-          easing: 'easeOutQuad',
-          duration: 350,
-          onComplete: () => {
-            prevChartPathRef.current = chartPathD;
-          }
-        });
-      }
-    }
+    const slide = animate(path, { d: [shown, chartPathD], ease: 'outQuad', duration: 350 });
+    return () => { slide.cancel(); };
   }, [chartPathD]);
 
   // Speak narrator commentary (TTS)
@@ -1370,52 +1341,39 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     return { ...styles, ...selected };
   };
 
-  // Render SVG Evaluation Line Chart
+  // Render the winning chances graph, with a mark on the move that changed the game
   const renderEvalChart = () => {
     if (moves.length === 0) return null;
-    
-    const width = 500;
-    const height = 120;
-    const padding = 15;
-    
-    const points: { x: number; y: number; index: number; score: number }[] = [];
-    
-    // Start position
-    const startScoreVal = evalCache[loadedFenStart];
-    const startScore = startScoreVal !== undefined ? Math.max(-800, Math.min(800, startScoreVal)) / 100 : 0;
-    
-    points.push({
-      x: padding,
-      y: height / 2 - (startScore / 8) * (height / 2 - padding),
-      index: -1,
-      score: startScore
-    });
-    
-    moves.forEach((move, idx) => {
-      const scoreVal = evalCache[move.fen];
-      const score = scoreVal !== undefined ? Math.max(-800, Math.min(800, scoreVal)) / 100 : 0;
-      
-      const x = padding + (idx + 1) * ((width - padding * 2) / moves.length);
-      const y = height / 2 - (score / 8) * (height / 2 - padding);
-      
-      points.push({ x, y, index: idx, score });
-    });
-    
-    let pathD = '';
-    points.forEach((pt, i) => {
-      if (i === 0) pathD += `M ${pt.x} ${pt.y}`;
-      else pathD += ` L ${pt.x} ${pt.y}`;
-    });
-    
+
+    const width = chartWidth;
+    const height = chartHeight;
+    const padding = chartPadding;
+    const turningIdx = getTurningPoint().idx;
+    const turning = turningIdx === -1 ? null : { ...chartPoints[turningIdx + 1], quality: getMoveQualityInfo(turningIdx)! };
+    const turningPercent = turning ? (turning.x / width) * 100 : 0;
+
     return (
       <div className="mt-4 bg-brand-canvas border border-brand-hairline rounded-md p-4 shadow-lvl2 w-full max-w-[500px]">
         <div className="text-xs font-mono font-bold text-brand-ink mb-3 flex justify-between items-center select-none">
-          <span>Game Evaluation Chart</span>
+          <span>Winning Chances</span>
           <span className="text-[10px] text-brand-body font-normal">Click point to jump to move</span>
         </div>
-        <div className="relative w-full h-[120px]">
-          <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${width} ${height}`}>
-            {/* Midline (Equal evaluation) */}
+        {turning && (
+          <button
+            onClick={() => jumpToMove(turning.index)}
+            // Shifted by as much as it is moved along, so it covers the line below it and never leaves the box
+            style={{ left: `${turningPercent}%`, transform: `translateX(-${turningPercent}%)` }}
+            className="relative flex items-center gap-1.5 h-7 max-sm:h-11 px-2 rounded-sm border border-brand-hairline-strong bg-brand-canvas hover:bg-brand-canvas-soft2 text-[11px] font-mono text-brand-ink whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+          >
+            <span aria-hidden="true" className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white ${turning.quality.badgeColor}`}>
+              {turning.quality.icon}
+            </span>
+            Turning point: {getMoveLabel(turning.index)}
+          </button>
+        )}
+        <div className="relative w-full">
+          <svg className="block w-full h-auto overflow-visible" viewBox={`0 0 ${width} ${height}`}>
+            {/* Midline (even chances) */}
             <line 
               x1={padding} 
               y1={height / 2} 
@@ -1428,14 +1386,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             />
             
             {/* Advantage labels */}
-            <text x={padding + 5} y={padding + 8} className="text-[8px] font-mono fill-brand-body" opacity="0.6">White +8.0</text>
-            <text x={padding + 5} y={height - padding + 5} className="text-[8px] font-mono fill-brand-body" opacity="0.6">Black +8.0</text>
+            <text x={padding + 5} y={padding + 8} className="text-[8px] font-mono fill-brand-body" opacity="0.6">White wins</text>
+            <text x={padding + 5} y={height - padding + 5} className="text-[8px] font-mono fill-brand-body" opacity="0.6">Black wins</text>
             
             {/* Main Line path (Animated via Anime.js) */}
-            {pathD && (
+            {chartPathD && (
               <path 
                 ref={chartPathRef}
-                d={prevChartPathRef.current || pathD}
                 fill="none" 
                 stroke="var(--color-brand-accent)" 
                 strokeWidth="2.5" 
@@ -1444,8 +1401,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               />
             )}
             
+            {/* Turning point: a line down from its label, and a ring around its dot */}
+            {turning && (
+              <g data-turning-point stroke="var(--color-brand-ink)" fill="none" pointerEvents="none">
+                <line x1={turning.x} y1={0} x2={turning.x} y2={turning.y - 9} strokeWidth="1.5" />
+                <circle cx={turning.x} cy={turning.y} r={9} strokeWidth="1.5" />
+              </g>
+            )}
+
             {/* Clickable node points */}
-            {points.map((pt, i) => {
+            {chartPoints.map((pt, i) => {
               const isActive = currentMoveIndex === pt.index;
               return (
                 <g key={i} className="group cursor-pointer" onClick={() => jumpToMove(pt.index)}>
@@ -1472,7 +1437,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     />
                   )}
                   <title>
-                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
+                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.chance === null ? 'no score yet' : `White ${Math.round(pt.chance)}%`})
                   </title>
                 </g>
               );
@@ -2068,7 +2033,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* AI Narrator Box for Mobile Viewports */}
         {renderNarratorBox('flex lg:hidden mt-4')}
  
-        {/* Evaluation Line Chart */}
+        {/* Winning chances graph */}
         {renderEvalChart()}
       </div>
  
