@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, type MoveItem } from '../lib/moves';
+import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 
@@ -151,6 +152,8 @@ export default function ChessInterface() {
   const tempScoreRef = useRef<number>(0);
   const tempSecondScoreRef = useRef<number | null>(null);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadIdRef = useRef(0); // goes up with each load, so a slow one can't replace a newer one
+  const unsavedGameRef = useRef(''); // the loaded game's key, until its finished analysis is saved
   const lastNarratedFenRef = useRef<string | null>(null);
   const lastNarratedQualityRef = useRef('');
   const narrationIdRef = useRef(0); // goes up with each comment, so a late reply to an old one is ignored
@@ -356,6 +359,16 @@ export default function ChessInterface() {
       }, 3000);
     }
   }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache, bestMovesCache, gapCache]);
+
+  // Save a loaded game once all three passes are done. If moves were added to it, it is no longer that game.
+  useEffect(() => {
+    if (!unsavedGameRef.current || moves.length === 0 || evalQueue.length > 0 || toRefine.length > 0 || toCompare.length > 0) return;
+    if (gameKey(loadedFenStart, moves) !== unsavedGameRef.current) return;
+    const positions = [loadedFenStart, ...moves.map(m => m.fen)];
+    if (positions.some(fen => depthCache[fen] !== DEEP_DEPTH)) return;
+    saveAnalysis(unsavedGameRef.current, { evalCache, bestMovesCache, gapCache });
+    unsavedGameRef.current = '';
+  }, [moves, loadedFenStart, evalQueue, evalCache, bestMovesCache, depthCache, gapCache]);
 
   // Stop the running search and throw away its answer. The engine only becomes 'ready' again
   // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
@@ -852,7 +865,8 @@ export default function ChessInterface() {
   }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
   // Load PGN
-  const handleLoadPgn = (pgnStr: string) => {
+  const handleLoadPgn = async (pgnStr: string) => {
+    const loadId = ++loadIdRef.current;
     setError('');
     setIsPlaying(false);
     try {
@@ -871,6 +885,11 @@ export default function ChessInterface() {
 
       for (const m of history) movesWithFen.push(playMove(replayChess, m.san));
 
+      const key = gameKey(SAMPLE_FEN, movesWithFen);
+      const saved = await loadAnalysis(key);
+      if (loadId !== loadIdRef.current) return;
+      unsavedGameRef.current = saved ? '' : key;
+
       // Interrupt any current evaluation
       cancelSearch();
       newGameRef.current = true;
@@ -879,11 +898,12 @@ export default function ChessInterface() {
       setLoadedFenStart(SAMPLE_FEN);
       
       // Reset caches for the new game but preserve starting position
-      setEvalCache({ [SAMPLE_FEN]: START_SCORE });
-      setBestMovesCache({});
-      setDepthCache({});
-      setGapCache({});
-      setEvalQueue([SAMPLE_FEN, ...movesWithFen.map(m => m.fen)]);
+      const positions = [SAMPLE_FEN, ...movesWithFen.map(m => m.fen)];
+      setEvalCache(saved?.evalCache ?? { [SAMPLE_FEN]: START_SCORE });
+      setBestMovesCache(saved?.bestMovesCache ?? {});
+      setGapCache(saved?.gapCache ?? {});
+      setDepthCache(saved ? Object.fromEntries(positions.map(fen => [fen, DEEP_DEPTH])) : {});
+      setEvalQueue(saved ? [] : positions);
 
       setCurrentMoveIndex(-1);
       setPositionFen(SAMPLE_FEN);
@@ -900,6 +920,7 @@ export default function ChessInterface() {
 
   // Load FEN
   const handleLoadFen = (fenStr: string) => {
+    loadIdRef.current++;
     setError('');
     setIsPlaying(false);
     try {
@@ -938,6 +959,7 @@ export default function ChessInterface() {
   };
 
   const handleStartPlayGame = () => {
+    loadIdRef.current++;
     setError('');
     setIsPlaying(false);
     
