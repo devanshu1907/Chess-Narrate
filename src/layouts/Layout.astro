@@ -11,6 +11,12 @@ const {
 	title = "Chess Analysis & ChessNarrate — Free Online Chess Engine Board", 
 	description = "Analyze chess games with our free online chess analysis board. Paste a PGN, run Stockfish in your browser, play against the computer, and get a narrator's comment on each move." 
 } = Astro.props;
+
+const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
+// The error pages are shown at whatever address was typed, so they have none of their own.
+const isErrorPage = /^\/(404|500)\b/.test(Astro.url.pathname);
+const previewImage = new URL('/og-image.png', Astro.site).href;
+const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game, just before he gives up his queen.";
 ---
 
 <!doctype html>
@@ -30,21 +36,25 @@ const {
 		<title>{title}</title>
 		<meta name="description" content={description} />
 		<meta name="keywords" content="Chess Analysis, free chess analysis, chess analysis engine, chess analysis board, chess analysis free, online chess analysis, pgn chess analysis, play chess against computer, learn chess openings, stockfish analysis" />
-		<link rel="canonical" href="https://chessnarrate.com" />
+		{!isErrorPage && <link rel="canonical" href={pageUrl} />}
 
 		<!-- Open Graph / Facebook -->
 		<meta property="og:type" content="website" />
-		<meta property="og:url" content="https://chessnarrate.com/" />
+		<meta property="og:site_name" content="ChessNarrate" />
+		{!isErrorPage && <meta property="og:url" content={pageUrl} />}
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
-		<meta property="og:image" content="https://chessnarrate.com/og-image.png" />
+		<meta property="og:image" content={previewImage} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content={previewAlt} />
 
 		<!-- Twitter -->
-		<meta property="twitter:card" content="summary_large_image" />
-		<meta property="twitter:url" content="https://chessnarrate.com/" />
-		<meta property="twitter:title" content={title} />
-		<meta property="twitter:description" content={description} />
-		<meta property="twitter:image" content="https://chessnarrate.com/og-image.png" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={previewImage} />
+		<meta name="twitter:image:alt" content={previewAlt} />
 		
 		<!-- Google Fonts: Inter & JetBrains Mono -->
 		<link rel="preconnect" href="https://fonts.googleapis.com">
