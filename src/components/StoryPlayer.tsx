@@ -3,6 +3,9 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { StoryGame, MoveQuality } from '../data/stories';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
+import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
+import { useBoardKeys } from '../lib/keys';
+import { useLook } from '../lib/look';
 
 // ── Move quality helpers ──────────────────────────────────────────────────────
 
@@ -76,72 +79,6 @@ const QUALITY_ICON: Record<MoveQuality, string> = {
   only_move: '□',
 };
 
-// Client-side Web Audio synthesized sound effects
-let audioCtx: AudioContext | null = null;
-const playChessSound = (type: 'move' | 'capture' | 'check') => {
-  if (typeof window === 'undefined') return;
-  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioContextClass) return;
-  
-  try {
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    const ctx = audioCtx;
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
-    
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    if (type === 'move') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(320, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } else if (type === 'capture') {
-      const osc2 = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(400, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.1);
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(580, ctx.currentTime);
-      osc2.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.06);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc2.start();
-      osc.stop(ctx.currentTime + 0.1);
-      osc2.stop(ctx.currentTime + 0.1);
-    } else if (type === 'check') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(680, ctx.currentTime + 0.05);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    }
-  } catch (e) {
-    console.warn('Failed to play synthesized sound:', e);
-  }
-};
-
-
-
-
 function MoveQualityBadge({ quality }: { quality: MoveQuality }) {
   const symbol = QUALITY_SYMBOL[quality];
   if (!symbol && quality !== 'best' && quality !== 'good') return null;
@@ -201,6 +138,7 @@ function saveBadge(slug: string, accuracy: number) {
 type Personality = 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate';
 
 export default function StoryPlayer({ story }: { story: StoryGame }) {
+  const look = useLook();
   // Gemini API states
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [useGemini, setUseGemini] = useState(false);
@@ -431,7 +369,9 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
     };
   }, [isAutoPlaying, isChallengeActive, isPlayingAudio, moves, story]);
 
-  // Trigger synthesized sound effects on move changes
+  useEffect(unlockSoundsOnTap, []);
+
+  // Play a sound when the move on the board changes
   useEffect(() => {
     if (currentMoveIndex !== prevMoveIndexRef.current) {
       const prev = prevMoveIndexRef.current;
@@ -441,16 +381,10 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
       if (currentMoveIndex > -1) {
         const move = moves[currentMoveIndex];
         if (move) {
-          if (move.san.includes('#') || move.san.includes('+')) {
-            playChessSound('check');
-          } else if (move.san.includes('x')) {
-            playChessSound('capture');
-          } else {
-            playChessSound('move');
-          }
+          playSound(soundFor(move));
         }
       } else if (currentMoveIndex === -1 && prev > -1) {
-        playChessSound('move'); // Board reset sound
+        playSound('move'); // Board reset sound
       }
     }
   }, [currentMoveIndex, moves]);
@@ -612,13 +546,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
       setTotalChallenges((p) => p + 1);
 
       // Play sound immediately on correct drop
-      if (correctMove.san.includes('#') || correctMove.san.includes('+')) {
-        playChessSound('check');
-      } else if (correctMove.san.includes('x')) {
-        playChessSound('capture');
-      } else {
-        playChessSound('move');
-      }
+      playSound(soundFor(correctMove));
       prevMoveIndexRef.current = challengeIndex;
 
       const praise: Record<Personality, string> = {
@@ -678,15 +606,16 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
     setNarratorText(completionMsg[personality]);
   };
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') stepForward();
-      else if (e.key === 'ArrowLeft') stepBackward();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentMoveIndex, isChallengeActive, moves, isCompleted]);
+  const flipBoard = () => setBoardOrientation(o => o === 'white' ? 'black' : 'white');
+  const canAutoPlay = !isChallengeActive && currentMoveIndex < moves.length - 1;
+  const toggleAutoPlay = () => setIsAutoPlaying(!isAutoPlaying);
+
+  useBoardKeys({
+    back: stepBackward,
+    forward: stepForward,
+    flip: flipBoard,
+    play: canAutoPlay ? toggleAutoPlay : undefined,
+  });
 
   // Move list highlighting
   const lastMove = currentMoveIndex >= 0 ? moves[currentMoveIndex] : null;
@@ -781,8 +710,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 allowDragging: isChallengeActive && challengeResult === 'pending',
                 squareRenderer: CustomSquareRenderer,
                 squareStyles: customSquareStyles,
-                darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
-                lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
+                ...look.boardOptions,
                 animationDurationInMs: 200,
               }}
             />
@@ -822,7 +750,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 onClick={stepBackward}
                 disabled={currentMoveIndex <= -1 || isChallengeActive}
                 className="p-2 rounded-sm border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
-                title="Previous move"
+                title="Previous move (Left arrow)"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 18l-6-6 6-6"></path></svg>
               </button>
@@ -834,7 +762,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                     ? 'border-brand-accent bg-brand-accent/15 text-brand-accent hover:bg-brand-accent/25 animate-pulse font-semibold px-3'
                     : 'border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body'
                 }`}
-                title={currentMoveIndex >= moves.length - 1 && !isCompleted ? "Finish Story" : "Next move"}
+                title={currentMoveIndex >= moves.length - 1 && !isCompleted ? "Finish Story" : "Next move (Right arrow)"}
               >
                 {currentMoveIndex >= moves.length - 1 && !isCompleted ? (
                   <span className="text-[10px] font-mono tracking-tight flex items-center gap-1 uppercase">
@@ -845,18 +773,14 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 )}
               </button>
               <button
-                onClick={() => {
-                  if (!isChallengeActive && currentMoveIndex < moves.length - 1) {
-                    setIsAutoPlaying(!isAutoPlaying);
-                  }
-                }}
-                disabled={isChallengeActive || currentMoveIndex >= moves.length - 1}
+                onClick={toggleAutoPlay}
+                disabled={!canAutoPlay}
                 className={`p-2 rounded-sm border transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                   isAutoPlaying
                     ? 'border-brand-accent bg-brand-accent/10 text-brand-accent'
                     : 'border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body'
                 }`}
-                title={isAutoPlaying ? 'Pause autoplay' : 'Start autoplay'}
+                title={isAutoPlaying ? 'Pause autoplay (Space)' : 'Start autoplay (Space)'}
               >
                 {isAutoPlaying ? (
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10 9v6m4-6v6"></path></svg>
@@ -866,9 +790,9 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
               </button>
             </div>
             <button
-              onClick={() => setBoardOrientation(o => o === 'white' ? 'black' : 'white')}
+              onClick={flipBoard}
               className="p-2 rounded-sm border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body transition-colors cursor-pointer"
-              title="Flip board"
+              title="Flip board (F)"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"></path></svg>
             </button>

@@ -2,11 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
+import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
+import { useBoardKeys } from '../lib/keys';
+import { flushSync } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
-import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
-import { playMove, type MoveItem } from '../lib/moves';
+import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
+import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import PromotionPicker from './PromotionPicker';
+import LookPicker from './LookPicker';
+import { useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
@@ -27,71 +33,12 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
-// Client-side Web Audio synthesized sound effects
-let audioCtx: AudioContext | null = null;
-const playChessSound = (type: 'move' | 'capture' | 'check') => {
-  if (typeof window === 'undefined') return;
-  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioContextClass) return;
-  
-  try {
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    const ctx = audioCtx;
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
-    
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    if (type === 'move') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(320, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } else if (type === 'capture') {
-      const osc2 = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(400, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.1);
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(580, ctx.currentTime);
-      osc2.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.06);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc2.start();
-      osc.stop(ctx.currentTime + 0.1);
-      osc2.stop(ctx.currentTime + 0.1);
-    } else if (type === 'check') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(680, ctx.currentTime + 0.05);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    }
-  } catch (e) {
-    console.warn('Failed to play synthesized sound:', e);
-  }
-};
-
+// The one sentence a new visitor sees. The homepage also shows it while this component loads.
+export const HEADLINE = 'Paste your chess game and get a comment on every move.';
 
 export default function ChessInterface() {
+  const look = useLook();
+  const [hasStarted, setHasStarted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
   const [inputText, setInputText] = useState('');
   const [error, setError] = useState('');
@@ -111,6 +58,9 @@ export default function ChessInterface() {
   const [loadedFenStart, setLoadedFenStart] = useState(SAMPLE_FEN);
   const [moves, setMoves] = useState<MoveItem[]>([]);
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
+  // Both remember their position, so they lapse by themselves as soon as the board shows another one
+  const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
+  const [promoting, setPromoting] = useState<{ fen: string; from: string; to: string } | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
   const [copiedText, setCopiedText] = useState<'fen' | 'pgn' | null>(null);
 
@@ -144,7 +94,6 @@ export default function ChessInterface() {
   const workerRef = useRef<Worker | null>(null);
   const aiWorkerRef = useRef<Worker | null>(null);
   const chartPathRef = useRef<SVGPathElement>(null);
-  const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
   const evaluatingDepthRef = useRef(0);
   const evaluatingLinesRef = useRef(1);
@@ -422,6 +371,14 @@ export default function ChessInterface() {
            (actualPlayerColor === 'black' && activeColor === 'b');
   };
   const isPlayersTurn = getIsPlayersTurn();
+  const canMove = gameMode !== 'play' || (gameStatus === 'active' && !isAiThinking && isPlayersTurn);
+
+  const selectedSquare = canMove && tapped?.fen === positionFen ? tapped.square : null;
+  const targets = React.useMemo(
+    () => (selectedSquare && targetsFrom(positionFen, selectedSquare)) || {},
+    [positionFen, selectedSquare]
+  );
+  const promotion = canMove && promoting?.fen === positionFen ? promoting : null;
 
   // Apply AI move on the board
   const applyAiMove = (bestMove: string) => {
@@ -525,6 +482,8 @@ export default function ChessInterface() {
   // Listen for turn shifts to trigger AI player
   useEffect(() => {
     if (gameMode !== 'play' || gameStatus !== 'active' || isAiThinking) return;
+    // Looking back at an earlier move is not a new turn, and a reply there would erase the rest of the game
+    if (currentMoveIndex !== moves.length - 1) return;
 
     const tempChess = new Chess(loadedFenStart);
     for (let i = 0; i <= currentMoveIndex; i++) {
@@ -586,7 +545,9 @@ export default function ChessInterface() {
     };
   }, [isPlaying, isPlayingAudio, moves]);
 
-  // Trigger synthesized sound effects on move changes
+  useEffect(unlockSoundsOnTap, []);
+
+  // Play a sound when the move on the board changes
   const prevMoveIndexRef = useRef(currentMoveIndex);
   useEffect(() => {
     if (currentMoveIndex !== prevMoveIndexRef.current) {
@@ -597,16 +558,12 @@ export default function ChessInterface() {
       if (currentMoveIndex > -1) {
         const move = moves[currentMoveIndex];
         if (move) {
-          if (move.san.includes('#') || move.san.includes('+')) {
-            playChessSound('check');
-          } else if (move.san.includes('x')) {
-            playChessSound('capture');
-          } else {
-            playChessSound('move');
-          }
+          // A draw by repetition doesn't show in the position, only in the game's status
+          const isLastMove = currentMoveIndex === moves.length - 1;
+          playSound(isLastMove && gameMode === 'play' && gameStatus !== 'active' ? 'end' : soundFor(move));
         }
       } else if (currentMoveIndex === -1 && prev > -1) {
-        playChessSound('move'); // Board reset sound
+        playSound('move'); // Board reset sound
       }
     }
   }, [currentMoveIndex, moves]);
@@ -636,62 +593,34 @@ export default function ChessInterface() {
     return () => clearInterval(interval);
   }, [narratorText]);
 
-  // Compute chart path for Anime.js animation
-  const getChartPathD = () => {
-    if (moves.length === 0) return '';
-    const width = 500;
-    const height = 120;
-    const padding = 15;
-    const points: { x: number; y: number }[] = [];
-    
-    const startScoreVal = evalCache[loadedFenStart];
-    const startScore = startScoreVal !== undefined ? Math.max(-800, Math.min(800, startScoreVal)) / 100 : 0;
-    points.push({
-      x: padding,
-      y: height / 2 - (startScore / 8) * (height / 2 - padding)
-    });
-    
-    moves.forEach((move, idx) => {
-      const scoreVal = evalCache[move.fen];
-      const score = scoreVal !== undefined ? Math.max(-800, Math.min(800, scoreVal)) / 100 : 0;
-      const x = padding + (idx + 1) * ((width - padding * 2) / moves.length);
-      const y = height / 2 - (score / 8) * (height / 2 - padding);
-      points.push({ x, y });
-    });
-    
-    let pathD = '';
-    points.forEach((pt, i) => {
-      if (i === 0) pathD += `M ${pt.x} ${pt.y}`;
-      else pathD += ` L ${pt.x} ${pt.y}`;
-    });
-    return pathD;
-  };
+  // The graph shows White's winning chances: the top edge is a win for White, the bottom one for Black
+  const chartWidth = 500;
+  const chartHeight = 120;
+  const chartPadding = 15;
+  const chartPoints = [loadedFenStart, ...moves.map(m => m.fen)].map((fen, i) => {
+    const score = evalCache[fen];
+    const chance = score === undefined ? null : winChance(score);
+    return {
+      index: i - 1,
+      chance,
+      x: chartPadding + i * ((chartWidth - chartPadding * 2) / Math.max(1, moves.length)),
+      y: chartPadding + (1 - (chance ?? 50) / 100) * (chartHeight - chartPadding * 2), // level until it has a score
+    };
+  });
+  const chartPathD = moves.length === 0 ? '' : chartPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ');
 
-  const chartPathD = getChartPathD();
-
+  // Slide the line to its new scores. Only this effect sets the path, and a newer score stops the slide in progress,
+  // so the line always ends on its dots. With a different number of moves there is nothing to slide between.
   useEffect(() => {
-    if (!chartPathD) {
-      prevChartPathRef.current = '';
+    const path = chartPathRef.current;
+    if (!path) return;
+    const shown = path.getAttribute('d') ?? '';
+    if (shown.split('L').length !== chartPathD.split('L').length) {
+      path.setAttribute('d', chartPathD);
       return;
     }
-    if (chartPathRef.current) {
-      if (!prevChartPathRef.current) {
-        chartPathRef.current.setAttribute('d', chartPathD);
-        prevChartPathRef.current = chartPathD;
-      } else {
-        animate(chartPathRef.current, {
-          d: [
-            { value: prevChartPathRef.current },
-            { value: chartPathD }
-          ],
-          easing: 'easeOutQuad',
-          duration: 350,
-          onComplete: () => {
-            prevChartPathRef.current = chartPathD;
-          }
-        });
-      }
-    }
+    const slide = animate(path, { d: [shown, chartPathD], ease: 'outQuad', duration: 350 });
+    return () => { slide.cancel(); };
   }, [chartPathD]);
 
   // Speak narrator commentary (TTS)
@@ -998,6 +927,7 @@ export default function ChessInterface() {
 
   const handleResign = () => {
     setGameStatus('resigned');
+    playSound('end');
     setIsPlaying(false);
     
     const resignationComments = {
@@ -1014,6 +944,7 @@ export default function ChessInterface() {
 
   // Jump to specific index in moves history
   const jumpToMove = (index: number) => {
+    if (isAiThinking) return; // its reply belongs to the position on the board now
     setIsPlaying(false);
     if (index < -1 || index >= moves.length) return;
     setCurrentMoveIndex(index);
@@ -1024,14 +955,35 @@ export default function ChessInterface() {
     }
   };
 
+  const flipBoard = () => setBoardOrientation(prev => prev === 'white' ? 'black' : 'white');
 
-  // Handle piece drop on board
-  const onDrop = (sourceSquare: string, targetSquare: string) => {
-    // Play mode checks
-    if (gameMode === 'play') {
-      if (gameStatus !== 'active') return false;
-      if (isAiThinking) return false;
-      if (!isPlayersTurn) return false;
+  useBoardKeys({
+    back: () => jumpToMove(currentMoveIndex - 1),
+    forward: () => jumpToMove(currentMoveIndex + 1),
+    flip: flipBoard,
+    play: moves.length > 0 ? () => setIsPlaying(!isPlaying) : undefined,
+  });
+
+  // Tap a piece to see its moves, then tap where it should go
+  const handleSquareClick = (square: string) => {
+    if (!canMove) return;
+    if (selectedSquare && targets[square]) {
+      movePiece(selectedSquare, square);
+    } else if (square !== selectedSquare && targetsFrom(positionFen, square)) {
+      setTapped({ fen: positionFen, square });
+    } else {
+      setTapped(null);
+    }
+  };
+
+  // Plays a tapped or dragged move. Without a piece to promote to, a promotion opens the picker instead.
+  const movePiece = (sourceSquare: string, targetSquare: string, promoteTo?: string) => {
+    if (!canMove) return false;
+
+    if (!promoteTo && targetsFrom(positionFen, sourceSquare)?.[targetSquare]?.isPromotion) {
+      setTapped(null);
+      setPromoting({ fen: positionFen, from: sourceSquare, to: targetSquare });
+      return false;
     }
 
     try {
@@ -1045,7 +997,7 @@ export default function ChessInterface() {
       const newMove = playMove(tempChess, {
         from: sourceSquare,
         to: targetSquare,
-        promotion: 'q', // auto-promote to Queen for simplicity
+        promotion: promoteTo,
       });
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
@@ -1075,8 +1027,9 @@ export default function ChessInterface() {
   };
 
   // The rules live in src/lib/grade.ts
-  const getMoveQualityInfo = (index: number) =>
-    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves });
+  const gradedGame = { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves };
+  const getMoveQualityInfo = (index: number) => gradeMove(index, gradedGame);
+  const better = betterMove(currentMoveIndex, gradedGame);
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1361,7 +1314,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   // Highlight squares from the last move based on move quality
   const getCustomSquareStyles = () => {
-    if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return {};
+    const selected = selectedSquare ? { [selectedSquare]: { backgroundColor: 'rgba(250, 204, 21, 0.35)' } } : {};
+    if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return selected;
     const lastMove = moves[currentMoveIndex];
     
     const styles: Record<string, any> = {
@@ -1392,55 +1346,42 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       styles[lastMove.to] = { backgroundColor: 'rgba(0, 112, 243, 0.25)' };
     }
     
-    return styles;
+    return { ...styles, ...selected };
   };
 
-  // Render SVG Evaluation Line Chart
+  // Render the winning chances graph, with a mark on the move that changed the game
   const renderEvalChart = () => {
     if (moves.length === 0) return null;
-    
-    const width = 500;
-    const height = 120;
-    const padding = 15;
-    
-    const points: { x: number; y: number; index: number; score: number }[] = [];
-    
-    // Start position
-    const startScoreVal = evalCache[loadedFenStart];
-    const startScore = startScoreVal !== undefined ? Math.max(-800, Math.min(800, startScoreVal)) / 100 : 0;
-    
-    points.push({
-      x: padding,
-      y: height / 2 - (startScore / 8) * (height / 2 - padding),
-      index: -1,
-      score: startScore
-    });
-    
-    moves.forEach((move, idx) => {
-      const scoreVal = evalCache[move.fen];
-      const score = scoreVal !== undefined ? Math.max(-800, Math.min(800, scoreVal)) / 100 : 0;
-      
-      const x = padding + (idx + 1) * ((width - padding * 2) / moves.length);
-      const y = height / 2 - (score / 8) * (height / 2 - padding);
-      
-      points.push({ x, y, index: idx, score });
-    });
-    
-    let pathD = '';
-    points.forEach((pt, i) => {
-      if (i === 0) pathD += `M ${pt.x} ${pt.y}`;
-      else pathD += ` L ${pt.x} ${pt.y}`;
-    });
-    
+
+    const width = chartWidth;
+    const height = chartHeight;
+    const padding = chartPadding;
+    const turningIdx = getTurningPoint().idx;
+    const turning = turningIdx === -1 ? null : { ...chartPoints[turningIdx + 1], quality: getMoveQualityInfo(turningIdx)! };
+    const turningPercent = turning ? (turning.x / width) * 100 : 0;
+
     return (
       <div className="mt-4 bg-brand-canvas border border-brand-hairline rounded-md p-4 shadow-lvl2 w-full max-w-[500px]">
         <div className="text-xs font-mono font-bold text-brand-ink mb-3 flex justify-between items-center select-none">
-          <span>Game Evaluation Chart</span>
+          <span>Winning Chances</span>
           <span className="text-[10px] text-brand-body font-normal">Click point to jump to move</span>
         </div>
-        <div className="relative w-full h-[120px]">
-          <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${width} ${height}`}>
-            {/* Midline (Equal evaluation) */}
+        {turning && (
+          <button
+            onClick={() => jumpToMove(turning.index)}
+            // Shifted by as much as it is moved along, so it covers the line below it and never leaves the box
+            style={{ left: `${turningPercent}%`, transform: `translateX(-${turningPercent}%)` }}
+            className="relative flex items-center gap-1.5 h-7 max-sm:h-11 px-2 rounded-sm border border-brand-hairline-strong bg-brand-canvas hover:bg-brand-canvas-soft2 text-[11px] font-mono text-brand-ink whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+          >
+            <span aria-hidden="true" className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white ${turning.quality.badgeColor}`}>
+              {turning.quality.icon}
+            </span>
+            Turning point: {getMoveLabel(turning.index)}
+          </button>
+        )}
+        <div className="relative w-full">
+          <svg className="block w-full h-auto overflow-visible" viewBox={`0 0 ${width} ${height}`}>
+            {/* Midline (even chances) */}
             <line 
               x1={padding} 
               y1={height / 2} 
@@ -1453,14 +1394,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             />
             
             {/* Advantage labels */}
-            <text x={padding + 5} y={padding + 8} className="text-[8px] font-mono fill-brand-body" opacity="0.6">White +8.0</text>
-            <text x={padding + 5} y={height - padding + 5} className="text-[8px] font-mono fill-brand-body" opacity="0.6">Black +8.0</text>
+            <text x={padding + 5} y={padding + 8} className="text-[8px] font-mono fill-brand-body" opacity="0.6">White wins</text>
+            <text x={padding + 5} y={height - padding + 5} className="text-[8px] font-mono fill-brand-body" opacity="0.6">Black wins</text>
             
             {/* Main Line path (Animated via Anime.js) */}
-            {pathD && (
+            {chartPathD && (
               <path 
                 ref={chartPathRef}
-                d={prevChartPathRef.current || pathD}
                 fill="none" 
                 stroke="var(--color-brand-accent)" 
                 strokeWidth="2.5" 
@@ -1469,8 +1409,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               />
             )}
             
+            {/* Turning point: a line down from its label, and a ring around its dot */}
+            {turning && (
+              <g data-turning-point stroke="var(--color-brand-ink)" fill="none" pointerEvents="none">
+                <line x1={turning.x} y1={0} x2={turning.x} y2={turning.y - 9} strokeWidth="1.5" />
+                <circle cx={turning.x} cy={turning.y} r={9} strokeWidth="1.5" />
+              </g>
+            )}
+
             {/* Clickable node points */}
-            {points.map((pt, i) => {
+            {chartPoints.map((pt, i) => {
               const isActive = currentMoveIndex === pt.index;
               return (
                 <g key={i} className="group cursor-pointer" onClick={() => jumpToMove(pt.index)}>
@@ -1497,7 +1445,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     />
                   )}
                   <title>
-                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
+                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.chance === null ? 'no score yet' : `White ${Math.round(pt.chance)}%`})
                   </title>
                 </g>
               );
@@ -1691,9 +1639,17 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       <div style={{ position: 'relative', width: '100%', height: '100%', ...highlightStyle }}>
         {children}
         {badge}
+        {targets[square] && (
+          <div
+            data-target={square}
+            className={`absolute z-10 rounded-full pointer-events-none ${
+              targets[square].isCapture ? 'inset-[4%] border-[5px] border-black/40' : 'inset-[34%] bg-black/40'
+            }`}
+          />
+        )}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1821,10 +1777,21 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
+  const isStartScreen = !hasStarted && moves.length === 0;
+
+  const startPlaying = () => {
+    setHasStarted(true);
+    setGameMode('play');
+    handleStartPlayGame();
+  };
+
   return (
-    <div className="w-full flex flex-col gap-6">
+    <div className="w-full flex flex-col gap-6 max-sm:gap-2">
+      {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
+
       {/* Mode Selection Tabs */}
-      <div className="flex gap-2 border-b border-brand-hairline pb-4 select-none">
+      {!isStartScreen && <div className="flex gap-2 sm:border-b border-brand-hairline sm:pb-4 select-none">
         <button
           onClick={() => {
             setGameMode('analysis');
@@ -1840,10 +1807,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           Analysis Board
         </button>
         <button
-          onClick={() => {
-            setGameMode('play');
-            handleStartPlayGame();
-          }}
+          onClick={startPlaying}
           className={`px-5 py-2 rounded-pill text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
             gameMode === 'play'
               ? 'bg-brand-primary text-brand-on-primary shadow-sm'
@@ -1852,11 +1816,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         >
           Play Against AI
         </button>
-      </div>
+      </div>}
 
-      {/* Game Analysis Progress Bar */}
+      {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
       {pgnEvalPercent < 100 && (
-        <div className="w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
+        <div className="max-sm:hidden w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
           <div className="flex justify-between items-center text-xs font-mono mb-2">
             <span className="text-brand-ink font-bold flex items-center gap-1.5">
               <svg className="animate-spin h-3.5 w-3.5 text-brand-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -1876,49 +1840,63 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start w-full min-w-0">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-8 w-full min-w-0 ${
+        isStartScreen ? 'max-sm:gap-6 content-start lg:content-center items-center min-h-[calc(100dvh-8rem)]' : 'items-start'
+      }`}>
         
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div className="lg:col-span-7 flex flex-col items-center w-full min-w-0">
           
-          {/* Chessboard & Eval Bar Container */}
-          <div className="flex gap-2 sm:gap-4 items-stretch w-full max-w-[500px] h-auto">
+          {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
+          <div className="flex max-sm:flex-col sm:gap-4 items-stretch w-full max-w-[500px] h-auto max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
             
-            {/* Vertical Evaluation Bar: fixed colours, because white always means White in both themes */}
-            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-[#262626] border border-brand-hairline overflow-hidden select-none shadow-lvl1">
-              {/* White advantage fill (animating height from bottom via Framer Motion) */}
+            {/* Evaluation Bar: fixed colours, because white always means White in both themes */}
+            <div className="max-sm:h-3 sm:w-5 md:w-6 shrink-0 relative sm:rounded-md bg-[#262626] sm:border border-brand-hairline overflow-hidden select-none shadow-lvl1">
+              {/* White advantage fill: grows up from the bottom, or from the left on phones */}
               <motion.div 
-                className="absolute bottom-0 left-0 right-0 bg-[#f4f4f4]" 
-                animate={{ height: `${evalPercent}%` }}
+                className="absolute bottom-0 left-0 bg-[#f4f4f4] max-sm:h-full max-sm:w-(--white-share) sm:w-full sm:h-(--white-share)"
+                initial={false}
+                animate={{ '--white-share': `${evalPercent}%` } as any}
                 transition={{ type: 'spring', stiffness: 85, damping: 16 }}
               />
-              {/* Numeric Evaluation text overlay (vertical) */}
-              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
+              {/* Numeric Evaluation text overlay */}
+              <div className="absolute max-sm:left-2 max-sm:inset-y-0 max-sm:leading-3 sm:inset-x-0 sm:top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
                 {displayEval}
               </div>
               
-              {/* Soft division lines */}
-              <div className="absolute inset-x-0 top-1/2 h-[1px] bg-brand-hairline-strong/40 z-5" />
+              {/* Soft division line at the halfway mark */}
+              <div className="absolute max-sm:inset-y-0 max-sm:left-1/2 max-sm:w-px sm:inset-x-0 sm:top-1/2 sm:h-px bg-brand-hairline-strong/40 z-5" />
             </div>
    
             {/* Chessboard container */}
             <div 
-              className="flex-grow rounded-md overflow-hidden border border-brand-hairline bg-brand-canvas shadow-lvl2 p-2 flex items-center justify-center relative"
+              className="flex-grow sm:rounded-md overflow-hidden sm:border border-brand-hairline bg-brand-canvas shadow-lvl2 sm:p-2 flex items-center justify-center relative"
             >
-              <div className="w-full aspect-square max-h-[460px]">
+              <div className="w-full aspect-square sm:max-h-[460px] relative">
                 <Chessboard 
                   key={loadedFenStart + boardOrientation}
                   options={{
                     position: positionFen,
-                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? onDrop(sourceSquare, targetSquare) : false,
+                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? movePiece(sourceSquare, targetSquare) : false,
+                    onSquareClick: ({ square }) => handleSquareClick(square),
+                    dragActivationDistance: 8, // a finger wobbles a little, and that should still count as a tap
                     boardOrientation: boardOrientation,
                     squareRenderer: CustomSquareRenderer,
                     squareStyles: getCustomSquareStyles(),
-                    darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
-                    lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
-                    allowDragging: gameMode === 'play' ? (gameStatus === 'active' && !isAiThinking && isPlayersTurn) : true
+                    arrows: better ? [{ startSquare: better.from, endSquare: better.to, color: look.arrow }] : [],
+                    ...look.boardOptions,
+                    allowDragging: canMove
                   }}
                 />
+                {promotion && (
+                  <PromotionPicker
+                    square={promotion.to}
+                    orientation={boardOrientation}
+                    pieces={look.pieceSet}
+                    onPick={(piece) => movePiece(promotion.from, promotion.to, piece)}
+                    onCancel={() => setPromoting(null)}
+                  />
+                )}
               </div>
 
               {/* Game Over Banner Overlay */}
@@ -1956,12 +1934,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>
 
  
-        {/* Move Step Controls */}
-        <div className="flex items-center gap-1 sm:gap-2 mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline rounded-md p-1.5 sm:p-2 justify-center shadow-lvl2">
+        {!isStartScreen && <>
+        {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
+        <div className="flex items-center gap-1 sm:gap-2 sm:mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline sm:rounded-md sm:p-2 justify-center shadow-lvl2 max-sm:order-last max-sm:sticky max-sm:bottom-0 max-sm:z-30 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:border-x-0">
           <button
             onClick={() => jumpToMove(-1)}
             disabled={currentMoveIndex === -1}
-            className="p-1.5 sm:p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to starting position"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1972,7 +1951,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(currentMoveIndex - 1)}
             disabled={currentMoveIndex === -1}
-            className="p-1.5 sm:p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            title="Previous move (Left arrow)"
             aria-label="Go to previous move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1984,7 +1964,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {moves.length > 0 && (
             <button
               onClick={() => setIsPlaying(!isPlaying)}
-              className="px-2.5 sm:px-4 py-1.5 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden flex items-center gap-1.5"
+              className="max-sm:flex-1 max-sm:h-9 justify-center px-2.5 sm:px-4 py-1.5 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden flex items-center gap-1.5"
+              title={isPlaying ? "Pause (Space)" : "Autoplay (Space)"}
               aria-label={isPlaying ? "Pause autoplay" : "Play autoplay"}
             >
               {isPlaying ? (
@@ -2008,9 +1989,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           {/* Flip Board Button */}
           <button
-            onClick={() => setBoardOrientation(prev => prev === 'white' ? 'black' : 'white')}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
-            title="Flip Board"
+            onClick={flipBoard}
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            title="Flip Board (F)"
             aria-label="Flip board orientation"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2021,7 +2002,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(currentMoveIndex + 1)}
             disabled={moves.length === 0 || currentMoveIndex === moves.length - 1}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            title="Next move (Right arrow)"
             aria-label="Go to next move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2032,7 +2014,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(moves.length - 1)}
             disabled={moves.length === 0 || currentMoveIndex === moves.length - 1}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to end of game"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2070,11 +2052,33 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* AI Narrator Box for Mobile Viewports */}
         {renderNarratorBox('flex lg:hidden mt-4')}
  
-        {/* Evaluation Line Chart */}
+        {/* Winning chances graph */}
         {renderEvalChart()}
+        </>}
       </div>
+
+      {isStartScreen ? (
+        <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
+          <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
+          <button
+            onClick={() => {
+              flushSync(() => setHasStarted(true)); // the box has to exist before it can take the cursor
+              document.getElementById('chess-input')?.focus();
+            }}
+            className="px-8 py-3 rounded-pill text-base font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+          >
+            Analyze a game
+          </button>
+          <button
+            onClick={startPlaying}
+            className="py-2 text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs cursor-pointer"
+          >
+            or play against the computer
+          </button>
+        </div>
+      ) : (
  
-      {/* RIGHT COLUMN: AI Narrator, Inputs & Move history */}
+      /* RIGHT COLUMN: AI Narrator, Inputs & Move history */
       <div className="lg:col-span-5 flex flex-col gap-6 w-full min-w-0">
         
         {/* AI NARRATOR BOX (Desktop) */}
@@ -2087,8 +2091,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             className="absolute top-4 right-4 p-1.5 rounded-sm border border-brand-hairline hover:bg-brand-canvas-soft2 transition-colors text-brand-body hover:text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent"
-            title="AI Config & Personalities"
-            aria-label="Open AI configuration settings"
+            title="Settings"
+            aria-label="Settings: board, pieces, narrator"
+            aria-expanded={isSettingsOpen}
           >
             <svg aria-hidden="true" className={`w-4 h-4 transition-transform duration-300 ${isSettingsOpen ? 'rotate-90 text-brand-accent' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
@@ -2100,8 +2105,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {isSettingsOpen && (
             <div className="border border-brand-hairline bg-brand-canvas-soft2 rounded-md p-4 mb-4 flex flex-col gap-4 animate-fadeIn">
               <h3 className="text-xs font-mono font-bold text-brand-ink border-b border-brand-hairline pb-1.5 select-none">
-                AI Config & Voice Personalities
+                Settings
               </h3>
+
+              <LookPicker look={look} />
               
               {/* Personality selection */}
               <div className="flex flex-col gap-1.5">
@@ -2417,6 +2424,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
  
       </div>
+      )}
  
     </div>
   </div>
