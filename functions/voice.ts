@@ -3,7 +3,9 @@
 //
 // It needs a secret called GEMINI_API_KEY and a D1 database bound as VOICE_DB. Without both it says nothing at all:
 // no database means no limit. README.md explains how to set them up.
+import { book, correct, limitFrom, today } from '../src/lib/dailyLimit';
 import { isOurLine } from '../src/lib/spokenLines';
+import { isStamped } from '../src/lib/stamp';
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -30,20 +32,6 @@ const no = (status: number, reason: string) =>
 // Far longer than any line should take. This much is booked first and corrected afterwards,
 // so visitors who press Play at the same moment can't go over the limit together.
 const mostSeconds = (text: string) => Math.ceil(5 + text.length / 6);
-
-async function book(db: D1Database, day: string, seconds: number, limit: number) {
-  const [, booked] = await db.batch([
-    db.prepare('CREATE TABLE IF NOT EXISTS voice_days (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL)'),
-    // One statement checks and adds, so nothing can get in between. It returns no row if the day is full.
-    db.prepare(`INSERT INTO voice_days (day, seconds) SELECT ?1, ?2 WHERE ?2 <= ?3
-      ON CONFLICT (day) DO UPDATE SET seconds = seconds + ?2 WHERE seconds + ?2 <= ?3
-      RETURNING seconds`).bind(day, seconds, limit),
-  ]);
-  return booked.results.length > 0;
-}
-
-const correct = (db: D1Database, day: string, seconds: number) =>
-  db.prepare('UPDATE voice_days SET seconds = seconds + ?2 WHERE day = ?1').bind(day, seconds).run();
 
 const askGemini = (key: string, who: string, text: string, seconds: number) =>
   fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -83,7 +71,9 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
   const url = new URL(request.url);
   const who = url.searchParams.get('who') ?? '';
   const text = url.searchParams.get('text') ?? '';
-  if (!Object.hasOwn(SPEAKERS, who) || !isOurLine(text)) return no(400, 'Not a line of ours');
+  const isOurs = Object.hasOwn(SPEAKERS, who)
+    && (isOurLine(text) || (await isStamped(key, `${who} ${text}`, url.searchParams.get('stamp') ?? '')));
+  if (!isOurs) return no(400, 'Not a line of ours');
 
   // Rebuilt from the parts we checked, so an extra ?x=1 can't make us pay for the same line twice
   const cacheKey = `${url.origin}/voice?${new URLSearchParams({ who, text })}`;
@@ -91,18 +81,17 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
   const saved = await cache.match(cacheKey);
   if (saved) return saved;
 
-  const day = new Date().toISOString().slice(0, 10);
+  const day = today();
   const booked = mostSeconds(text);
-  const chosen = Number(env.VOICE_SECONDS_A_DAY?.trim() || SECONDS_A_DAY);
   try {
-    // A limit that isn't a number lets nobody through
-    if (!(await book(db, day, booked, Number.isFinite(chosen) ? chosen : 0))) return no(429, 'That was all for today');
+    const limit = limitFrom(env.VOICE_SECONDS_A_DAY, SECONDS_A_DAY);
+    if (!(await book(db, 'seconds of speech', day, booked, limit))) return no(429, 'That was all for today');
   } catch (error) {
     console.error('Could not count the seconds:', error);
     return no(503, 'The voices are not available');
   }
   const settle = (seconds: number) =>
-    waitUntil(correct(db, day, seconds - booked).catch((error) => console.error('Could not correct the seconds:', error)));
+    waitUntil(correct(db, 'seconds of speech', day, seconds - booked).catch((error) => console.error('Could not correct the seconds:', error)));
 
   try {
     const response = await askGemini(key, who, text, booked);

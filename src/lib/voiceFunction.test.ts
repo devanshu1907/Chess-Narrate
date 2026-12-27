@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { onRequestGet } from '../../functions/voice';
+import { stamp } from './stamp';
 
 const LINE = 'Knight takes f7. Checkmate!';
 const lineNumber = (i: number) => `Knight takes ${'abcdefgh'[i % 8]}${1 + (Math.floor(i / 8) % 8)}. Checkmate!`;
@@ -56,7 +57,7 @@ const ask = async (text = LINE, { env = {}, headers = {}, more = '' } = {}) => {
   await Promise.all(work);
   return response;
 };
-const used = () => sqlite.prepare('SELECT seconds FROM voice_days').all().map(({ seconds }) => seconds);
+const used = () => sqlite.prepare('SELECT amount FROM daily_use').all().map(({ amount }) => amount);
 
 it('says a line and counts how long it really was', async () => {
   const response = await ask();
@@ -116,6 +117,16 @@ it('only says our own lines, on our own site', async () => {
   expect((await ask('Buy my watches.')).status).toBe(400);
   expect((await ask(LINE, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status).toBe(403);
   expect(google).not.toHaveBeenCalled();
+});
+
+it('says a polished line only with our stamp for that speaker', async () => {
+  const polished = 'Oh my, friends! Knight captures f7, checkmate!';
+  const right = await stamp('secret', `caller ${polished}`);
+  expect((await ask(polished, { more: `&stamp=${right}` })).status).toBe(200);
+  const wrong = [await stamp('guess', `caller ${polished}`), await stamp('secret', `analyst ${polished}`), 'x', ''];
+  for (const bad of wrong) expect((await ask(`${polished} `, { more: `&stamp=${bad}` })).status).toBe(400);
+  expect((await ask('Buy my watches.', { more: `&stamp=${right}` })).status).toBe(400);
+  expect(google).toHaveBeenCalledTimes(1);
 });
 
 it('gives the seconds back when Google refuses, but not when it might charge', async () => {

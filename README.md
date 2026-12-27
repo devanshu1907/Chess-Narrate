@@ -98,7 +98,9 @@ The two commentators can speak with Gemini voices, paid for with your own key. W
 3. **Variables and Secrets**, on the same page: add `GEMINI_API_KEY` as an encrypted secret.
 4. Deploy again, because a running deployment doesn't see new settings.
 
-**The daily limit** is 1200 seconds of speech for all visitors together: about seven broadcasts, or 36 cents a day at the prices from January 1, 2027. A line that Cloudflare still has a copy of is free. To change the limit, add a variable `VOICE_SECONDS_A_DAY` and deploy again; `0` turns the voices off. The day starts at 00:00 UTC. When the limit is reached, the browser's voices take over. As a second safety net, set a spending limit in Google's own billing settings too.
+The same setup lets an AI freshen up the commentators' wording once per broadcast. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents.
+
+**The daily limit** for the voices is 1200 seconds of speech for all visitors together: about seven broadcasts, or 36 cents a day at the prices from January 1, 2027. A line that Cloudflare still has a copy of is free. To change the limit, add a variable `VOICE_SECONDS_A_DAY` and deploy again; `0` turns the voices off. The wording has its own limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. The day starts at 00:00 UTC. When a limit is reached, the browser's voices or the written lines take over. As a second safety net, set a spending limit in Google's own billing settings too.
 
 > [!IMPORTANT]
 > **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:

@@ -2,6 +2,7 @@
 // read out something else at our cost.
 import { FANS } from '../data/fanLines';
 import { ANALYST, CALLER, YOUR_MOVE } from '../data/lines';
+import { LONGEST_LINE } from './check';
 import type { Blank } from './commentary';
 
 const SIDE = '(?:White|Black)';
@@ -30,7 +31,5 @@ const allLines = (set: object | string): string[] =>
   typeof set === 'string' ? [set] : Object.values(set).flatMap(allLines);
 
 const PATTERNS = allLines([CALLER, ANALYST, FANS, YOUR_MOVE]).map(toPattern);
-
-export const LONGEST_LINE = 300;
 
 export const isOurLine = (text: string) => text.length <= LONGEST_LINE && PATTERNS.some((pattern) => pattern.test(text));
