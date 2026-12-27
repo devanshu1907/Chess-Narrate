@@ -10,6 +10,8 @@ import { gameAccuracy } from '../lib/accuracy';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import PromotionPicker from './PromotionPicker';
+import LookPicker from './LookPicker';
+import { useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
@@ -31,6 +33,7 @@ const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
 export default function ChessInterface() {
+  const look = useLook();
   const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
   const [inputText, setInputText] = useState('');
   const [error, setError] = useState('');
@@ -1865,9 +1868,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     boardOrientation: boardOrientation,
                     squareRenderer: CustomSquareRenderer,
                     squareStyles: getCustomSquareStyles(),
-                    arrows: better ? [{ startSquare: better.from, endSquare: better.to, color: '#16a34a' }] : [],
-                    darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
-                    lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
+                    arrows: better ? [{ startSquare: better.from, endSquare: better.to, color: look.arrow }] : [],
+                    ...look.boardOptions,
                     allowDragging: canMove
                   }}
                 />
@@ -1875,6 +1877,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                   <PromotionPicker
                     square={promotion.to}
                     orientation={boardOrientation}
+                    pieces={look.pieceSet}
                     onPick={(piece) => movePiece(promotion.from, promotion.to, piece)}
                     onCancel={() => setPromoting(null)}
                   />
@@ -2050,8 +2053,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             className="absolute top-4 right-4 p-1.5 rounded-sm border border-brand-hairline hover:bg-brand-canvas-soft2 transition-colors text-brand-body hover:text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent"
-            title="AI Config & Personalities"
-            aria-label="Open AI configuration settings"
+            title="Settings"
+            aria-label="Settings: board, pieces, narrator"
+            aria-expanded={isSettingsOpen}
           >
             <svg aria-hidden="true" className={`w-4 h-4 transition-transform duration-300 ${isSettingsOpen ? 'rotate-90 text-brand-accent' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
@@ -2063,8 +2067,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {isSettingsOpen && (
             <div className="border border-brand-hairline bg-brand-canvas-soft2 rounded-md p-4 mb-4 flex flex-col gap-4 animate-fadeIn">
               <h3 className="text-xs font-mono font-bold text-brand-ink border-b border-brand-hairline pb-1.5 select-none">
-                AI Config & Voice Personalities
+                Settings
               </h3>
+
+              <LookPicker look={look} />
               
               {/* Personality selection */}
               <div className="flex flex-col gap-1.5">

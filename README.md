@@ -50,6 +50,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Game Statistics Dashboard**: Live metrics counting the number of *Excellent/Best*, *Good*, *Inaccuracy*, *Mistake*, and *Blunder* moves played by each side.
 
 ### 5. Utility & Navigation Controls
+* **Boards and Pieces**: Three board colours and four piece sets, chosen in Settings and remembered in the browser.
 * **Playback Navigation**: Step-by-step navigation buttons (Jump to Start, Previous Move, Next Move, Jump to End).
 * **Autoplay**: Play through games automatically with a 3.5-second delay to give users time to read and listen to the AI commentary.
 * **PGN and FEN Loaders**: Panels to paste and validate full PGN game notation or a FEN string for custom setups.

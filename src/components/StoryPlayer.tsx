@@ -5,6 +5,7 @@ import type { StoryGame, MoveQuality } from '../data/stories';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 import { useBoardKeys } from '../lib/keys';
+import { useLook } from '../lib/look';
 
 // ── Move quality helpers ──────────────────────────────────────────────────────
 
@@ -137,6 +138,7 @@ function saveBadge(slug: string, accuracy: number) {
 type Personality = 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate';
 
 export default function StoryPlayer({ story }: { story: StoryGame }) {
+  const look = useLook();
   // Gemini API states
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [useGemini, setUseGemini] = useState(false);
@@ -708,8 +710,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 allowDragging: isChallengeActive && challengeResult === 'pending',
                 squareRenderer: CustomSquareRenderer,
                 squareStyles: customSquareStyles,
-                darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
-                lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
+                ...look.boardOptions,
                 animationDurationInMs: 200,
               }}
             />

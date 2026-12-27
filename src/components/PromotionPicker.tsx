@@ -1,4 +1,4 @@
-import { defaultPieces } from 'react-chessboard';
+import type { PieceRenderObject } from 'react-chessboard';
 
 const CHOICES = [
   ['q', 'queen'],
@@ -10,12 +10,13 @@ const CHOICES = [
 interface Props {
   square: string; // where the pawn lands
   orientation: 'white' | 'black';
+  pieces: PieceRenderObject;
   onPick: (piece: string) => void;
   onCancel: () => void;
 }
 
 // Covers the board with the four choices in a column, starting at the square where the pawn lands
-export default function PromotionPicker({ square, orientation, onPick, onCancel }: Props) {
+export default function PromotionPicker({ square, orientation, pieces, onPick, onCancel }: Props) {
   const color = square[1] === '8' ? 'white' : 'black';
   const file = square.charCodeAt(0) - 97;
   const column = orientation === 'white' ? file : 7 - file;
@@ -43,7 +44,7 @@ export default function PromotionPicker({ square, orientation, onPick, onCancel 
               onPick(piece);
             }}
           >
-            {defaultPieces[color[0] + piece.toUpperCase()]()}
+            {pieces[color[0] + piece.toUpperCase()]()}
           </button>
         ))}
       </div>
