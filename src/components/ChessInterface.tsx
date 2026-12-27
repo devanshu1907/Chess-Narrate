@@ -6,6 +6,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gradeMove, isMoveBook, isWhiteToMove } from '../lib/grade';
 
+// Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
+const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
+
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
 [Site "Chess Narrator"]
@@ -155,7 +158,7 @@ export default function ChessInterface() {
 
   // Initialize AI Stockfish Web Worker
   useEffect(() => {
-    const aiWorker = new Worker('/stockfish.worker.js');
+    const aiWorker = new Worker(ENGINE_URL);
     aiWorkerRef.current = aiWorker;
     setAiEngineStatus('loading');
 
@@ -209,7 +212,7 @@ export default function ChessInterface() {
   // Initialize Stockfish Web Worker
   useEffect(() => {
     // Create worker
-    const worker = new Worker('/stockfish.worker.js');
+    const worker = new Worker(ENGINE_URL);
     workerRef.current = worker;
     setEngineStatus('loading');
 

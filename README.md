@@ -31,7 +31,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Board Flipping**: One-click toggle to invert the board orientation between White and Black.
 
 ### 2. Browser-Side Stockfish Engine
-* **Local Web Worker**: Stockfish is executed in the browser background via a dedicated Web Worker (`stockfish.worker.js`), ensuring no CORS issues and a smooth UI thread.
+* **Local Web Worker**: Stockfish is executed in the browser background via a dedicated Web Worker (Stockfish 19 lite, self-hosted in `public/stockfish/` under GPL-3.0), which keeps the UI thread smooth.
 * **Asynchronous Position Queue**: Positions are queued and evaluated in the background, updating values dynamically as calculations finish.
 * **Vertical Evaluation Bar**: A real-time visual indicator showing centipawn advantage or upcoming forced mates (e.g., M4).
 
@@ -86,7 +86,7 @@ Because the website runs entirely client-side, it costs **$0** to host. You can 
 * **GitHub Pages**
 
 > [!IMPORTANT]
-> **Cross-Origin Isolation Headers**: Because the Stockfish WASM engine uses multi-threaded `SharedArrayBuffer` memory, your hosting provider **must** serve the website with these HTTP headers:
+> **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:
 > ```text
 > Cross-Origin-Opener-Policy: same-origin
 > Cross-Origin-Embedder-Policy: require-corp
