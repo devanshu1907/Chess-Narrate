@@ -314,16 +314,8 @@ export default function ChessInterface() {
 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
-        if (evaluatingFenRef.current === nextFen) {
-          console.warn("Evaluation timed out for FEN:", nextFen);
-          if (workerRef.current) {
-            workerRef.current.postMessage('stop');
-          }
-          setEvalCache(prev => ({ ...prev, [nextFen]: 0 }));
-          setBestMovesCache(prev => ({ ...prev, [nextFen]: '(none)' }));
-          evaluatingFenRef.current = null;
-          setEngineStatus('ready');
-        }
+        // Out of time: the engine answers "stop" with its best move and score so far, and onmessage saves them
+        if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
       }, 3000);
     }
   }, [evalQueue, engineStatus]);
