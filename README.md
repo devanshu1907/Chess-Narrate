@@ -85,11 +85,20 @@ The server will start at `http://localhost:4321` and serve static files with COO
 
 ## 🌐 Hosting & Hosting Costs
 
-Almost everything runs in the browser, so it costs **$0** to host. The previews of shared links need Cloudflare Pages (`npm run deploy` includes them). To try them locally, build the site and run `npx wrangler pages dev dist`. Everything else also works on other free hosts:
+Almost everything runs in the browser, so it costs **$0** to host. The previews of shared links need Cloudflare Pages (`npm run deploy` includes them). So do the better voices below. To try them locally, build the site and run `npx wrangler pages dev dist`. Everything else also works on other free hosts:
 * **Cloudflare Pages**
 * **Vercel**
 * **Netlify**
 * **GitHub Pages**
+
+### Better voices for the broadcast (optional)
+The two commentators can speak with Gemini voices, paid for with your own key. Without this setup they use the browser's voices, and nothing costs anything. In the Cloudflare dashboard:
+1. **Storage & databases > D1**: create a database, for example `chess-narrate-voices`. The function makes its own table.
+2. **Workers & Pages > chess-narrate > Settings > Bindings**: add that database with the variable name `VOICE_DB`.
+3. **Variables and Secrets**, on the same page: add `GEMINI_API_KEY` as an encrypted secret.
+4. Deploy again, because a running deployment doesn't see new settings.
+
+**The daily limit** is 1200 seconds of speech for all visitors together: about seven broadcasts, or 36 cents a day at the prices from January 1, 2027. A line that Cloudflare still has a copy of is free. To change the limit, add a variable `VOICE_SECONDS_A_DAY` and deploy again; `0` turns the voices off. The day starts at 00:00 UTC. When the limit is reached, the browser's voices take over. As a second safety net, set a spending limit in Google's own billing settings too.
 
 > [!IMPORTANT]
 > **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:
