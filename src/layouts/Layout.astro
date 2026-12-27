@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import Logo from '../components/Logo.astro';
 
 interface Props {
 	title?: string;
@@ -94,7 +95,7 @@ const {
 		<header class="h-16 border-b border-brand-hairline bg-brand-canvas/75 backdrop-blur-md sticky top-0 z-40 flex items-center px-4 md:px-8 shadow-lvl1">
 			<div class="max-w-7xl w-full mx-auto flex justify-between items-center relative z-10">
 				<a href="/" class="flex items-center gap-2 hover:opacity-90 transition-opacity">
-					<img src="/favicon.svg" alt="ChessNarrate Logo" class="w-6 h-6 object-contain" />
+					<Logo />
 					<span class="font-sans font-semibold tracking-tight text-lg text-brand-ink">
 						ChessNarrate<span class="text-brand-accent">.</span>
 					</span>
