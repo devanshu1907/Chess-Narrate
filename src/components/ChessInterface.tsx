@@ -8,6 +8,7 @@ import { flushSync } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
+import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { PgnError, readPgn, type GameDetails, type PgnGame } from '../lib/pgn';
@@ -1091,22 +1092,9 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
 
   // Find the turning point of the game (the error that gave up the most winning chances)
   const getTurningPoint = () => {
-    let maxDrop = 0;
-    let turningMoveIdx = -1;
-    let turningPlayer = '';
-    
-    moves.forEach((_, idx) => {
-      const qualityInfo = getMoveQualityInfo(idx);
-      if (!qualityInfo || !['dubious', 'mistake', 'blunder'].includes(qualityInfo.quality)) return;
-      
-      if (qualityInfo.lost > maxDrop) {
-        maxDrop = qualityInfo.lost;
-        turningMoveIdx = idx;
-        turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
-      }
-    });
-    
-    return { idx: turningMoveIdx, player: turningPlayer, drop: maxDrop };
+    const worst = turningPoint(gradedGame);
+    if (!worst) return { idx: -1, player: '', drop: 0 };
+    return { idx: worst.index, player: isWhiteMove(worst.index) ? 'White' : 'Black', drop: worst.lost };
   };
 
   // Offline local fallback report card summary builder
