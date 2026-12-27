@@ -5,6 +5,7 @@ import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../util
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gradeMove, isWhiteToMove } from '../lib/grade';
+import { DEEP_DEPTH, nextSearch, unrefined } from '../lib/passes';
 
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
 const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
@@ -121,7 +122,8 @@ export default function ChessInterface() {
   const [engineStatus, setEngineStatus] = useState<'loading' | 'ready' | 'evaluating' | 'idle'>('idle');
   const [evalCache, setEvalCache] = useState<Record<string, number>>({});
   const [bestMovesCache, setBestMovesCache] = useState<Record<string, string>>({});
-  const [evalQueue, setEvalQueue] = useState<string[]>([]);
+  const [depthCache, setDepthCache] = useState<Record<string, number>>({}); // how deep each score was searched
+  const [evalQueue, setEvalQueue] = useState<string[]>([]); // positions waiting for their quick look
   
   // Settings & Narration State
   const [narratorPersonality, setNarratorPersonality] = useState<'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'>('sarcastic');
@@ -147,12 +149,15 @@ export default function ChessInterface() {
   const chartPathRef = useRef<SVGPathElement>(null);
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
+  const evaluatingDepthRef = useRef(0);
   const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
   const newGameRef = useRef(false); // true when a game was just loaded and the engine should forget the last one
   const tempScoreRef = useRef<number>(0);
   const tempIsMateRef = useRef<boolean>(false);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastNarratedFenRef = useRef<string | null>(null);
+  const lastNarratedQualityRef = useRef('');
+  const narrationIdRef = useRef(0); // goes up with each comment, so a late reply to an old one is ignored
   const lastSettingsRef = useRef({ personality: '', useGemini: false });
   const handleAiBestMoveRef = useRef<(bestMove: string) => void>(() => {});
 
@@ -252,6 +257,8 @@ export default function ChessInterface() {
         if (!discardRef.current) {
           setEvalCache(prev => ({ ...prev, [finishedFen]: normalizedScore }));
           setBestMovesCache(prev => ({ ...prev, [finishedFen]: bestMove }));
+          const finishedDepth = evaluatingDepthRef.current;
+          setDepthCache(prev => ({ ...prev, [finishedFen]: finishedDepth }));
         }
         
         discardRef.current = false;
@@ -298,23 +305,29 @@ export default function ChessInterface() {
     }
   }, [moves, loadedFenStart, evalCache]);
 
-  // Process evaluation queue
+  // Run the next search: quick looks first, then the deeper pass
+  const gamePositions = [loadedFenStart, ...moves.map(m => m.fen)];
   useEffect(() => {
-    if (engineStatus === 'ready' && evalQueue.length > 0 && workerRef.current) {
-      const nextFen = evalQueue[0];
-      setEvalQueue(prev => prev.slice(1));
+    if (engineStatus !== 'ready' || !workerRef.current || evaluatingFenRef.current) return;
+    const next = nextSearch(evalQueue, gamePositions, evalCache, depthCache);
+    if (next) {
+      const nextFen = next.fen;
+      setEvalQueue(prev => prev.filter(f => f !== nextFen));
       
       setEngineStatus('evaluating');
       evaluatingFenRef.current = nextFen;
+      // Starting the deeper pass with a clear memory gave scores closer to Lichess's than building on the quick one
+      if (next.depth === DEEP_DEPTH && evaluatingDepthRef.current !== DEEP_DEPTH) newGameRef.current = true;
+      evaluatingDepthRef.current = next.depth;
       tempScoreRef.current = 0;
       tempIsMateRef.current = false;
       
       if (newGameRef.current) {
-        workerRef.current.postMessage('ucinewgame'); // clears its memory, so a reload scores the same
+        workerRef.current.postMessage('ucinewgame'); // clears its memory
         newGameRef.current = false;
       }
       workerRef.current.postMessage(`position fen ${nextFen}`);
-      workerRef.current.postMessage('go depth 10');
+      workerRef.current.postMessage(`go depth ${next.depth}`);
 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
@@ -322,7 +335,7 @@ export default function ChessInterface() {
         if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
       }, 3000);
     }
-  }, [evalQueue, engineStatus]);
+  }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache]);
 
   // Stop the running search and throw away its answer. The engine only becomes 'ready' again
   // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
@@ -742,9 +755,15 @@ export default function ChessInterface() {
 
     // Check if settings or FEN changed to prevent redundant commentary triggers
     const settingsChanged = lastSettingsRef.current.personality !== narratorPersonality || lastSettingsRef.current.useGemini !== useGemini;
-    if (lastNarratedFenRef.current === activeFen && !settingsChanged) {
+    const alreadyNarrated = lastNarratedFenRef.current === activeFen && !settingsChanged;
+    // The deeper pass can change a verdict. Then the comment is rewritten, but not read aloud again.
+    const verdict = getMoveQualityInfo(currentMoveIndex)?.quality ?? '';
+    const isCorrection = alreadyNarrated && verdict !== lastNarratedQualityRef.current;
+    if (alreadyNarrated && !isCorrection) {
       return;
     }
+    const narrationId = ++narrationIdRef.current;
+    lastNarratedQualityRef.current = verdict;
 
     if (currentMoveIndex === -1) {
       setNarratorText("Ready to analyze. Make a move or choose a historical game to step through the moves.");
@@ -784,8 +803,6 @@ export default function ChessInterface() {
     // The narrator has no lines for book moves, so it treats them as good ones
     const narrationQuality = baseQuality === 'book' ? 'good' : baseQuality;
 
-    let isCurrent = true;
-
     const tempChessForEnd = new Chess(loadedFenStart);
     for (let i = 0; i <= currentMoveIndex; i++) {
       tempChessForEnd.move(moves[i].san);
@@ -820,17 +837,13 @@ export default function ChessInterface() {
         }
       }
 
-      if (isCurrent) {
+      if (narrationId === narrationIdRef.current) {
         setNarratorText(response);
-        if (autoSpeak) speakText(response);
+        if (autoSpeak && !isCorrection) speakText(response);
       }
     };
 
     generateCommentary();
-
-    return () => {
-      isCurrent = false;
-    };
   }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
   // Load PGN
@@ -874,6 +887,7 @@ export default function ChessInterface() {
       // Reset caches for the new game but preserve starting position
       setEvalCache({ [SAMPLE_FEN]: 35 });
       setBestMovesCache({});
+      setDepthCache({});
       setEvalQueue([SAMPLE_FEN, ...movesWithFen.map(m => m.fen)]);
 
       setCurrentMoveIndex(-1);
@@ -911,6 +925,7 @@ export default function ChessInterface() {
       setLoadedFenStart(cleanFen);
       setEvalCache({});
       setBestMovesCache({});
+      setDepthCache({});
       setEvalQueue([cleanFen]);
       
       setCurrentMoveIndex(-1);
@@ -946,6 +961,7 @@ export default function ChessInterface() {
     
     setEvalCache({});
     setBestMovesCache({});
+    setDepthCache({});
     setEvalQueue([startFen]);
     
     setCurrentMoveIndex(-1);
@@ -1726,6 +1742,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   const { percent: pgnEvalPercent, evaluated: pgnEvalEvaluated, total: pgnEvalTotal } = getEvaluationProgress();
 
   const { percent: evalPercent, displayEval } = getEvaluationBarStats();
+  const refineCount = unrefined(gamePositions, evalCache, depthCache).length;
 
   // Helper to render the Narrator Box in a responsive layout
   const renderNarratorBox = (displayClass: string) => {
@@ -2079,6 +2096,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <span>Status: <span className="text-brand-ink capitalize">{engineStatus}</span></span>
+              {evalQueue.length === 0 && refineCount > 0 && <span className="text-brand-body">Double-checking: {refineCount} left</span>}
               {evalQueue.length > 0 && <span className="animate-pulse text-brand-accent font-semibold">Analyzing queue: {evalQueue.length} positions left</span>}
             </>
           )}
