@@ -6,12 +6,17 @@ import type { Speaker } from './voices';
 const TOO_SLOW = 3000; // the show can't wait longer than this for a line
 
 let isOff = false; // the limit is reached, or this site has no voices. Asking again would only cost time.
+const stamps = new Map<string, string>(); // for polished lines, which the server wouldn't know otherwise
 const lines = new Map<string, Promise<AudioBuffer | null>>();
 let playing: { stop(): void } | null = null;
 let hushes = 0; // goes up when everyone has to be quiet, so a line that is still on its way isn't played
 
+export const stampLine = (who: Speaker, text: string, stamp: string) => stamps.set(`${who} ${text}`, stamp);
+
 async function fetchLine(context: AudioContext, who: Speaker, text: string) {
-  const response = await fetch(`/voice?${new URLSearchParams({ who, text })}`, { signal: AbortSignal.timeout(25_000) });
+  const stamp = stamps.get(`${who} ${text}`);
+  const query = new URLSearchParams({ who, text, ...(stamp && { stamp }) });
+  const response = await fetch(`/voice?${query}`, { signal: AbortSignal.timeout(25_000) });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
     return context.decodeAudioData(await response.arrayBuffer());
   }

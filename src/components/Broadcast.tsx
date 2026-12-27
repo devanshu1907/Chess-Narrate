@@ -11,6 +11,7 @@ import { betterMove, winChance } from '../lib/grade';
 import type { useLook } from '../lib/look';
 import { targetsFrom } from '../lib/moves';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
+import { polishLines } from '../lib/polishLines';
 import { playSound, soundFor } from '../lib/sounds';
 import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
@@ -33,6 +34,7 @@ interface Props {
 type Phase = 'playing' | 'paused' | 'yourMove' | 'judging' | 'missed' | 'done';
 
 const NOTHING_SAID = { caller: '', analyst: '' };
+const POLISH_TIME = 4000; // how long the first voices wait for fresher words
 const LAST_LOOK = 1200; // at the final position, before the end card
 
 const hush = () => {
@@ -72,6 +74,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
     return { commentary, steps: buildTimeline(game, commentary), stops: findStops(commentary, game), tension: tensions(game) };
   }, [game, side]);
 
+  const [script, setScript] = useState(show.commentary); // the written words, until fresher ones arrive
   const [index, setIndex] = useState(-1); // the last move played
   const [phase, setPhase] = useState<Phase>('playing');
   const [said, setSaid] = useState(NOTHING_SAID);
@@ -87,6 +90,9 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   const runRef = useRef(0); // goes up whenever the show is stopped or restarted, so an older run ends itself
   const nextRef = useRef(0); // the move to go on with after a pause
   const answeredRef = useRef(new Set<number>()); // stops the viewer has been through
+  const scriptRef = useRef(script);
+  const usedRef = useRef(new Set<number>()); // moments whose words are fixed, because a voice has them already
+  const polishedRef = useRef<Promise<unknown>>(Promise.resolve());
   const pulseRef = useRef<Pulse | null>(null);
   const tensionRef = useRef(0);
   const judgeRef = useRef<Judge | null>(null);
@@ -96,6 +102,17 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   const setTension = (tension: number) => {
     tensionRef.current = tension;
     pulseRef.current?.set(pulseOn.latest.current ? tension : 0);
+  };
+
+  const wordsFor = (i: number) => {
+    usedRef.current.add(i);
+    return scriptRef.current.find((moment) => moment.index === i)!;
+  };
+
+  const polish = async () => {
+    const polished = await polishLines(show.commentary);
+    scriptRef.current = show.commentary.map((written, i) => (usedRef.current.has(written.index) ? written : polished[i]));
+    setScript(scriptRef.current);
   };
 
   // Says it aloud, or leaves it on screen for as long as it takes to read
@@ -117,10 +134,11 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   };
 
   // The better voices take a moment to make, so ask for the next two big moments while the moves before them are played
-  const prepareFrom = (from: number) => {
-    if (!voicesOn.latest.current) return;
-    const next = show.steps.flatMap(({ moment }, i) => (moment && i >= from ? [{ i, moment }] : [])).slice(0, 2);
-    for (const { i, moment } of next) {
+  const prepareFrom = async (from: number, run: number) => {
+    await polishedRef.current;
+    if (run !== runRef.current || !voicesOn.latest.current) return;
+    for (const { index: i } of show.commentary.filter((moment) => moment.index >= from).slice(0, 2)) {
+      const moment = wordsFor(i);
       if (show.stops.includes(i) && !answeredRef.current.has(i)) prepareLine('caller', askLine(game, i));
       prepareLine('caller', moment.caller);
       prepareLine('analyst', moment.analyst);
@@ -139,7 +157,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
 
     for (let i = from; i < game.moves.length; i++) {
       nextRef.current = i;
-      prepareFrom(i);
+      prepareFrom(i, run);
       const { before, after, moment } = show.steps[i];
       // The pulse builds through the quiet moves, then drops to silence for the big one
       setTension(moment ? 0 : show.tension[i]);
@@ -158,9 +176,10 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
       if (!keepAttempt || i !== from) playSound(soundFor(game.moves[i]));
       setSaid(NOTHING_SAID);
       if (!moment) continue;
-      await talk('caller', moment.caller, run);
+      const { caller, analyst } = wordsFor(i);
+      await talk('caller', caller, run);
       if (isOver()) return;
-      await talk('analyst', moment.analyst, run);
+      await talk('analyst', analyst, run);
       if (isOver()) return;
       await wait(after);
       if (isOver()) return;
@@ -257,10 +276,12 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
 
   const latestPlay = useRef(play);
   latestPlay.current = play;
+  const latestPolish = useRef(polish);
   useEffect(() => {
     const dialog = dialogRef.current!;
     dialog.showModal();
     pulseRef.current = startPulse();
+    polishedRef.current = Promise.race([latestPolish.current(), wait(POLISH_TIME)]);
     latestPlay.current(0);
     const { overflow } = document.body.style;
     document.body.style.overflow = 'hidden';
@@ -336,7 +357,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
         </div>
 
         {phase === 'done' && isMakingClip ? (
-          <ClipMaker game={game} commentary={show.commentary} details={details} orientation={orientation} look={look} onBack={() => setIsMakingClip(false)} />
+          <ClipMaker game={game} commentary={script} details={details} orientation={orientation} look={look} onBack={() => setIsMakingClip(false)} />
         ) : phase === 'done' ? (
           <EndCard
             game={game}

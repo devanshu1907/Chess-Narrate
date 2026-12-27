@@ -39,6 +39,7 @@ DESIGN.md
 # local test and log files
 dev-server-log.txt
 test-chess.js
+polish-report.txt
 run-dev.js
 
 # evaluation scripts and helper files

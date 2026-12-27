@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
 import { FANS } from '../data/fanLines';
 import { ANALYST, CALLER, YOUR_MOVE } from '../data/lines';
+import { LONGEST_LINE } from './check';
 import { commentate } from './commentary';
 import { GAME_NAMES, loadGame } from './fixtures/load';
-import { isOurLine, LONGEST_LINE } from './spokenLines';
+import { isOurLine } from './spokenLines';
 import { askLine } from './yourMove';
 
 it.each(GAME_NAMES)('%s: knows every line of the broadcast', (name) => {
