@@ -21,6 +21,7 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 10. Bg5 h6 11. Bxe7 Bxe7 12. O-O-O Rf8 13. Qe4 Bg5+ 14. Kb1 Rf4 15. Qxe5+ Kf7 16. Nxd5 cxd5 17. Bxd5+ Kf8 *`;
 
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const START_SCORE = 35; // shown for the starting position until the engine has run
 
 interface MoveItem {
   san: string;
@@ -161,8 +162,8 @@ export default function ChessInterface() {
   const lastSettingsRef = useRef({ personality: '', useGemini: false });
   const handleAiBestMoveRef = useRef<(bestMove: string) => void>(() => {});
 
-  // Initialize AI Stockfish Web Worker
-  useEffect(() => {
+  // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
+  const startAiEngine = () => {
     const aiWorker = new Worker(ENGINE_URL);
     aiWorkerRef.current = aiWorker;
     setAiEngineStatus('loading');
@@ -183,9 +184,17 @@ export default function ChessInterface() {
 
     aiWorker.postMessage('uci');
     aiWorker.postMessage('isready');
+    return aiWorker;
+  };
 
+  // Stop both engines and any sound when leaving the page
+  useEffect(() => {
     return () => {
-      aiWorker.terminate();
+      aiWorkerRef.current?.terminate();
+      workerRef.current?.terminate();
+      aiWorkerRef.current = null;
+      workerRef.current = null;
+      if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       stopGeminiAudio();
       if (typeof window !== 'undefined' && window.speechSynthesis) {
         window.speechSynthesis.cancel();
@@ -214,9 +223,8 @@ export default function ChessInterface() {
     }
   };
 
-  // Initialize Stockfish Web Worker
-  useEffect(() => {
-    // Create worker
+  // Start the analysis engine. Called when the first position needs a score.
+  const startEngine = () => {
     const worker = new Worker(ENGINE_URL);
     workerRef.current = worker;
     setEngineStatus('loading');
@@ -270,18 +278,13 @@ export default function ChessInterface() {
     // Initialize UCI protocol
     worker.postMessage('uci');
     worker.postMessage('isready');
-
-    return () => {
-      worker.terminate();
-      if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
+  };
 
   // Populate evaluation queue when moves list or start FEN changes
   useEffect(() => {
+    // Nothing to analyse on an untouched board. Loading a position or starting a match queues its own.
+    if (moves.length === 0) return;
+
     const fensToEval: string[] = [];
     
     // Include starting position if not evaluated
@@ -308,6 +311,10 @@ export default function ChessInterface() {
   // Run the next search: quick looks first, then the deeper pass
   const gamePositions = [loadedFenStart, ...moves.map(m => m.fen)];
   useEffect(() => {
+    if (evalQueue.length > 0 && !workerRef.current) {
+      startEngine();
+      return;
+    }
     if (engineStatus !== 'ready' || !workerRef.current || evaluatingFenRef.current) return;
     const next = nextSearch(evalQueue, gamePositions, evalCache, depthCache);
     if (next) {
@@ -457,7 +464,7 @@ export default function ChessInterface() {
 
   // Trigger AI move search
   const triggerAiMove = (currentMoves: MoveItem[], currentIndex: number) => {
-    if (!aiWorkerRef.current || isAiThinking || gameStatus !== 'active') return;
+    if (isAiThinking || gameStatus !== 'active') return;
 
     const tempChess = new Chess(loadedFenStart);
     for (let i = 0; i <= currentIndex; i++) {
@@ -490,8 +497,9 @@ export default function ChessInterface() {
         break;
     }
 
-    aiWorkerRef.current.postMessage(`setoption name Skill Level value ${skillLevel}`);
-    aiWorkerRef.current.postMessage(`position fen ${tempChess.fen()}`);
+    const aiWorker = aiWorkerRef.current ?? startAiEngine();
+    aiWorker.postMessage(`setoption name Skill Level value ${skillLevel}`);
+    aiWorker.postMessage(`position fen ${tempChess.fen()}`);
     
     // Add artificial delay for human-like speed
     const delay = aiDifficulty === 'easy' ? 400 : (aiDifficulty === 'medium' ? 800 : 0);
@@ -885,7 +893,7 @@ export default function ChessInterface() {
       setLoadedFenStart(SAMPLE_FEN);
       
       // Reset caches for the new game but preserve starting position
-      setEvalCache({ [SAMPLE_FEN]: 35 });
+      setEvalCache({ [SAMPLE_FEN]: START_SCORE });
       setBestMovesCache({});
       setDepthCache({});
       setEvalQueue([SAMPLE_FEN, ...movesWithFen.map(m => m.fen)]);
@@ -1666,7 +1674,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Calculate height and stats for the vertical evaluation bar
   const getEvaluationBarStats = () => {
     const activeFen = currentMoveIndex === -1 ? loadedFenStart : (moves[currentMoveIndex]?.fen || loadedFenStart);
-    const scoreVal = evalCache[activeFen];
+    const scoreVal = evalCache[activeFen] ?? (activeFen === SAMPLE_FEN ? START_SCORE : undefined);
     
     if (scoreVal === undefined) {
       return {
