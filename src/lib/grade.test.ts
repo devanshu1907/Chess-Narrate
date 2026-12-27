@@ -189,3 +189,15 @@ describe('brilliant and only moves', () => {
     expect(verdict(90, 90, { isSacrifice: false, gap: 15, best: 'd2d4' })).toBe('unclear');
   });
 });
+
+it('does not call a knight the best move when the engine wanted a queen', () => {
+  const startFen = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
+  const verdict = (san: string) => {
+    const move = { san, from: 'a7', to: 'a8', fen: san };
+    return gradeMove(0, {
+      moves: [move], startFen, evalCache: { [startFen]: 900, [san]: 850 }, bestMovesCache: { [startFen]: 'a7a8q' },
+    })!.quality;
+  };
+  expect(verdict('a8=Q')).toBe('best');
+  expect(verdict('a8=N')).not.toBe('best');
+});

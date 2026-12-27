@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { STORIES } from '../data/stories';
-import { playMove } from './moves';
+import { playMove, targetsFrom } from './moves';
 
 const SAMPLE =
   '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 ' +
@@ -52,4 +52,20 @@ it('leaves the board as it was after the move', () => {
   const { fen } = playMove(chess, 'Nxf7');
   expect(chess.fen()).toBe(fen);
   expect(chess.history().at(-1)).toBe('Nxf7');
+});
+
+it('lists where a tapped piece can go', () => {
+  const start = new Chess().fen();
+  expect(Object.keys(targetsFrom(start, 'g1')!).sort()).toEqual(['f3', 'h3']);
+  expect(targetsFrom(start, 'a1')).toEqual({}); // White's, but boxed in
+  expect(targetsFrom(start, 'e7')).toBeNull(); // not Black's turn
+  expect(targetsFrom(start, 'e4')).toBeNull();
+});
+
+it('marks captures, en passant and promotions', () => {
+  expect(targetsFrom('1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'a7')).toEqual({
+    a8: { isCapture: false, isPromotion: true },
+    b8: { isCapture: true, isPromotion: true },
+  });
+  expect(targetsFrom('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', 'e5')!.d6.isCapture).toBe(true);
 });

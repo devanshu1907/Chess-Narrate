@@ -17,7 +17,7 @@ export interface GradedGame {
   moves: GradedMove[];
   startFen: string;
   evalCache: Record<string, number>; // FEN -> centipawns, positive when White is better
-  bestMovesCache: Record<string, string>; // FEN -> the engine's best move, like "e2e4"
+  bestMovesCache: Record<string, string>; // FEN -> the engine's best move, like "e2e4" or "e7e8q"
   gapCache?: Record<string, number>; // FEN -> how many points of winning chance the second-best move is worse
   bookMoves?: number; // how many half-moves the game stayed in a known opening (see openings.ts)
 }
@@ -59,7 +59,8 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
   const lost = !scored ? 0 : (isWhite ? 1 : -1) * (winChance(score_prev) - winChance(score_curr));
 
   const bestMove = bestMovesCache[fen_prev];
-  const isBestMove = bestMove?.slice(0, 4) === (move.from + move.to);
+  const promotion = move.san.match(/=([QRBN])/)?.[1].toLowerCase() ?? '';
+  const isBestMove = bestMove === move.from + move.to + promotion;
   // Even the engine's first choice can be an error: a quick search may only see the problem a move later
   const isError = lost >= INACCURACY;
 
