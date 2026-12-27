@@ -1362,31 +1362,7 @@ ${turningPointText}
 
 Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus on the overall narrative of the game, how the players started, the critical turning point, and what they need to work on. Speak directly to the players or the reader. Keep the tone highly customized to your ${narratorPersonality} personality (e.g. dry sarcastic jabs for sarcastic, pirate lingo for pirate, supportive advice for supportive, and strict academic positional analysis for grandmaster). Do not include FEN coordinates or raw score change numbers.`;
 
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey.trim()}`,
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                  maxOutputTokens: 250,
-                  temperature: 0.85
-                }
-              })
-            }
-          );
-
-          if (!res.ok) {
-            const errData = await res.json();
-            throw new Error(errData.error?.message || 'API request failed');
-          }
-
-          const data = await res.json();
-          review = data.contents?.[0]?.parts?.[0]?.text || '';
-          review = review.trim().replace(/^"|"$/g, '');
+          review = await askGemini(prompt, geminiApiKey, 1000);
         } else {
           review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
         }
@@ -2833,6 +2809,35 @@ function getWittyCritique(
 // ==========================================
 // GEMINI API NARRATOR CALLER
 // ==========================================
+// Sends one prompt and returns the reply. maxOutputTokens also counts the model's thinking, so leave
+// room to spare: the prompts themselves say how long the answer should be.
+async function askGemini(prompt: string, apiKey: string, maxOutputTokens: number): Promise<string> {
+  const res = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey.trim() // in a header, so the key stays out of the address
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens }
+      })
+    }
+  );
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error?.message || `API request failed with status ${res.status}`);
+  }
+
+  const data = await res.json();
+  const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^"|"$/g, ''); // strip any quotes around the reply
+  if (!text) throw new Error('Gemini sent an empty reply');
+  return text;
+}
+
 async function generateGeminiCommentary(
   move: MoveItem,
   quality: string,
@@ -2872,39 +2877,7 @@ Please write a witty, strategic, single-sentence critique in the voice of a ${pe
 Keep it under 25 words. Do not use FEN, centipawns, or technical coordinates in the output. Just comment on the chess move itself in a highly engaging, immersive voice. Make it funny or tactical.`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: prompt
-                }
-              ]
-            }
-          ],
-          generationConfig: {
-            maxOutputTokens: 80,
-            temperature: 0.85
-          }
-        })
-      }
-    );
-
-    if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.error?.message || 'API request failed');
-    }
-
-    const data = await res.json();
-    const text = data.contents?.[0]?.parts?.[0]?.text || '';
-    return text.trim().replace(/^"|"$/g, ''); // strip any quotes around response
+    return await askGemini(prompt, apiKey, 300);
   } catch (error: any) {
     console.error("Gemini API Error:", error);
     // Fall back to local witty commentary engine on failure
