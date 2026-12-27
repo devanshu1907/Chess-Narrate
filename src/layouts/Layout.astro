@@ -5,11 +5,13 @@ import Logo from '../components/Logo.astro';
 interface Props {
 	title?: string;
 	description?: string;
+	isSharedGame?: boolean; // the address holds a game
 }
 
 const { 
 	title = "Chess Analysis & ChessNarrate — Free Online Chess Engine Board", 
-	description = "Analyze chess games with our free online chess analysis board. Paste a PGN, run Stockfish in your browser, play against the computer, and get a narrator's comment on each move." 
+	description = "Analyze chess games with our free online chess analysis board. Paste a PGN, run Stockfish in your browser, play against the computer, and get a narrator's comment on each move.",
+	isSharedGame = false,
 } = Astro.props;
 
 const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
@@ -36,6 +38,9 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 		<title>{title}</title>
 		<meta name="description" content={description} />
 		<meta name="keywords" content="Chess Analysis, free chess analysis, chess analysis engine, chess analysis board, chess analysis free, online chess analysis, pgn chess analysis, play chess against computer, learn chess openings, stockfish analysis" />
+		{isSharedGame && <meta name="robots" content="noindex" />}
+		<!-- Keeps the game out of the "came from" address that the next page, and Google Analytics on it, would see -->
+		{isSharedGame && <meta name="referrer" content="strict-origin" />}
 		{!isErrorPage && <link rel="canonical" href={pageUrl} />}
 
 		<!-- Open Graph / Facebook -->
@@ -89,7 +94,8 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 			function gtag(){dataLayer.push(arguments);}
 			gtag('js', new Date());
 
-			gtag('config', 'G-W17ZH9SVK0');
+			// A shared game's address holds its moves and the players' names, so only the part before them is sent
+			gtag('config', 'G-W17ZH9SVK0', location.pathname.startsWith('/g/') || location.pathname === '/g' ? { page_location: location.origin + '/g/' } : {});
 		</script>
 	</head>
 	<body class="bg-brand-bg text-brand-ink min-h-screen flex flex-col antialiased relative overflow-x-hidden">

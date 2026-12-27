@@ -7,6 +7,7 @@ export type Input =
   | { kind: 'lichessGame'; id: string; color?: 'white' | 'black' }
   | { kind: 'pgn'; pgn: string }
   | { kind: 'fen'; fen: string }
+  | { kind: 'shared'; search: string } // one of our own links
   | { kind: 'problem'; message: string }; // written for the visitor
 
 const FEN = /^[pnbrqk1-8]+(?:\/[pnbrqk1-8]+){7}(?:\s|$)/i;
@@ -56,6 +57,9 @@ function readLink(link: string, site: string): Input {
 export function readInput(raw: string): Input {
   const text = raw.trim();
   if (!text) return problem('Type a username, or paste a game, a position or a Lichess link.');
+
+  const shared = text.match(/^\S+\/g\/?(\?\S+)$/)?.[1];
+  if (shared) return { kind: 'shared', search: shared };
 
   const site = text.match(LINK)?.[1].toLowerCase();
   if (site && !/\s/.test(text)) return readLink(text, site);

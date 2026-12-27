@@ -56,6 +56,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **One Box**: Takes a username, a PGN, a FEN position or a Lichess game link, and works out which it is.
 * **Chess.com and Lichess Import**: Pick the site, type a username and tap one of the latest 20 games. They come straight from the site's public API, with no key or server.
 * **Whole PGNs**: Reads names, ratings, the result, clock times and custom starting positions.
+* **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. Clock times are left out.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 

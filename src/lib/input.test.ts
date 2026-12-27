@@ -4,6 +4,10 @@ import { readInput } from './input';
 const FEN = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
 
 describe('readInput', () => {
+  it('knows our own links', () => {
+    expect(readInput('https://chessnarrate.com/g/?m=ECL')).toEqual({ kind: 'shared', search: '?m=ECL' });
+  });
+
   it.each([
     ['hikaru', { kind: 'user', name: 'hikaru' }],
     [' @Dr-Nyk_1 ', { kind: 'user', name: 'Dr-Nyk_1' }],
