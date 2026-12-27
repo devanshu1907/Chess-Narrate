@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
+import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
@@ -27,70 +28,6 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
-
-// Client-side Web Audio synthesized sound effects
-let audioCtx: AudioContext | null = null;
-const playChessSound = (type: 'move' | 'capture' | 'check') => {
-  if (typeof window === 'undefined') return;
-  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioContextClass) return;
-  
-  try {
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    const ctx = audioCtx;
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
-    
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    if (type === 'move') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(320, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } else if (type === 'capture') {
-      const osc2 = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(400, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.1);
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(580, ctx.currentTime);
-      osc2.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.06);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc2.start();
-      osc.stop(ctx.currentTime + 0.1);
-      osc2.stop(ctx.currentTime + 0.1);
-    } else if (type === 'check') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(680, ctx.currentTime + 0.05);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    }
-  } catch (e) {
-    console.warn('Failed to play synthesized sound:', e);
-  }
-};
-
 
 export default function ChessInterface() {
   const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
@@ -598,7 +535,9 @@ export default function ChessInterface() {
     };
   }, [isPlaying, isPlayingAudio, moves]);
 
-  // Trigger synthesized sound effects on move changes
+  useEffect(unlockSoundsOnTap, []);
+
+  // Play a sound when the move on the board changes
   const prevMoveIndexRef = useRef(currentMoveIndex);
   useEffect(() => {
     if (currentMoveIndex !== prevMoveIndexRef.current) {
@@ -609,16 +548,12 @@ export default function ChessInterface() {
       if (currentMoveIndex > -1) {
         const move = moves[currentMoveIndex];
         if (move) {
-          if (move.san.includes('#') || move.san.includes('+')) {
-            playChessSound('check');
-          } else if (move.san.includes('x')) {
-            playChessSound('capture');
-          } else {
-            playChessSound('move');
-          }
+          // A draw by repetition doesn't show in the position, only in the game's status
+          const isLastMove = currentMoveIndex === moves.length - 1;
+          playSound(isLastMove && gameMode === 'play' && gameStatus !== 'active' ? 'end' : soundFor(move));
         }
       } else if (currentMoveIndex === -1 && prev > -1) {
-        playChessSound('move'); // Board reset sound
+        playSound('move'); // Board reset sound
       }
     }
   }, [currentMoveIndex, moves]);
@@ -1010,6 +945,7 @@ export default function ChessInterface() {
 
   const handleResign = () => {
     setGameStatus('resigned');
+    playSound('end');
     setIsPlaying(false);
     
     const resignationComments = {

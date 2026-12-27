@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { StoryGame, MoveQuality } from '../data/stories';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
+import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 
 // ── Move quality helpers ──────────────────────────────────────────────────────
 
@@ -75,72 +76,6 @@ const QUALITY_ICON: Record<MoveQuality, string> = {
   blunder: '??',
   only_move: '□',
 };
-
-// Client-side Web Audio synthesized sound effects
-let audioCtx: AudioContext | null = null;
-const playChessSound = (type: 'move' | 'capture' | 'check') => {
-  if (typeof window === 'undefined') return;
-  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioContextClass) return;
-  
-  try {
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    const ctx = audioCtx;
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
-    
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    if (type === 'move') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(320, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.08);
-    } else if (type === 'capture') {
-      const osc2 = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(400, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.1);
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(580, ctx.currentTime);
-      osc2.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.06);
-      gain.gain.setValueAtTime(0.2, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc2.start();
-      osc.stop(ctx.currentTime + 0.1);
-      osc2.stop(ctx.currentTime + 0.1);
-    } else if (type === 'check') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      osc.frequency.setValueAtTime(680, ctx.currentTime + 0.05);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    }
-  } catch (e) {
-    console.warn('Failed to play synthesized sound:', e);
-  }
-};
-
-
-
 
 function MoveQualityBadge({ quality }: { quality: MoveQuality }) {
   const symbol = QUALITY_SYMBOL[quality];
@@ -431,7 +366,9 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
     };
   }, [isAutoPlaying, isChallengeActive, isPlayingAudio, moves, story]);
 
-  // Trigger synthesized sound effects on move changes
+  useEffect(unlockSoundsOnTap, []);
+
+  // Play a sound when the move on the board changes
   useEffect(() => {
     if (currentMoveIndex !== prevMoveIndexRef.current) {
       const prev = prevMoveIndexRef.current;
@@ -441,16 +378,10 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
       if (currentMoveIndex > -1) {
         const move = moves[currentMoveIndex];
         if (move) {
-          if (move.san.includes('#') || move.san.includes('+')) {
-            playChessSound('check');
-          } else if (move.san.includes('x')) {
-            playChessSound('capture');
-          } else {
-            playChessSound('move');
-          }
+          playSound(soundFor(move));
         }
       } else if (currentMoveIndex === -1 && prev > -1) {
-        playChessSound('move'); // Board reset sound
+        playSound('move'); // Board reset sound
       }
     }
   }, [currentMoveIndex, moves]);
@@ -612,13 +543,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
       setTotalChallenges((p) => p + 1);
 
       // Play sound immediately on correct drop
-      if (correctMove.san.includes('#') || correctMove.san.includes('+')) {
-        playChessSound('check');
-      } else if (correctMove.san.includes('x')) {
-        playChessSound('capture');
-      } else {
-        playChessSound('move');
-      }
+      playSound(soundFor(correctMove));
       prevMoveIndexRef.current = challengeIndex;
 
       const praise: Record<Personality, string> = {
