@@ -4,9 +4,10 @@ import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
-import { gradeMove, isWhiteToMove } from '../lib/grade';
+import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
+import { playMove, type MoveItem } from '../lib/moves';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
-import { DEEP_DEPTH, nextSearch, unrefined } from '../lib/passes';
+import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
 const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
@@ -23,15 +24,6 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
-
-interface MoveItem {
-  san: string;
-  from: string;
-  to: string;
-  piece: string;
-  fen: string;
-  isOnlyMove?: boolean;
-}
 
 // Client-side Web Audio synthesized sound effects
 let audioCtx: AudioContext | null = null;
@@ -125,6 +117,7 @@ export default function ChessInterface() {
   const [evalCache, setEvalCache] = useState<Record<string, number>>({});
   const [bestMovesCache, setBestMovesCache] = useState<Record<string, string>>({});
   const [depthCache, setDepthCache] = useState<Record<string, number>>({}); // how deep each score was searched
+  const [gapCache, setGapCache] = useState<Record<string, number>>({}); // how much worse the second-best move is
   const [evalQueue, setEvalQueue] = useState<string[]>([]); // positions waiting for their quick look
   
   // Settings & Narration State
@@ -152,10 +145,11 @@ export default function ChessInterface() {
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
   const evaluatingDepthRef = useRef(0);
+  const evaluatingLinesRef = useRef(1);
   const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
   const newGameRef = useRef(false); // true when a game was just loaded and the engine should forget the last one
   const tempScoreRef = useRef<number>(0);
-  const tempIsMateRef = useRef<boolean>(false);
+  const tempSecondScoreRef = useRef<number | null>(null);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastNarratedFenRef = useRef<string | null>(null);
   const lastNarratedQualityRef = useRef('');
@@ -241,13 +235,12 @@ export default function ChessInterface() {
       // Parse score updates
       const cpMatch = line.match(/score cp (-?\d+)/);
       const mateMatch = line.match(/score mate (-?\d+)/);
-      if (cpMatch && evaluatingFenRef.current) {
-        tempScoreRef.current = parseInt(cpMatch[1]);
-        tempIsMateRef.current = false;
-      } else if (mateMatch && evaluatingFenRef.current) {
-        const mateIn = parseInt(mateMatch[1]);
-        tempScoreRef.current = mateIn > 0 ? (10000 - mateIn * 100) : (-10000 - mateIn * 100);
-        tempIsMateRef.current = true;
+      if ((cpMatch || mateMatch) && evaluatingFenRef.current) {
+        const mateIn = mateMatch ? parseInt(mateMatch[1]) : 0;
+        const score = cpMatch ? parseInt(cpMatch[1])
+          : mateIn > 0 ? (10000 - mateIn * 100) : (-10000 - mateIn * 100);
+        if (/ multipv 2 /.test(line)) tempSecondScoreRef.current = score;
+        else tempScoreRef.current = score;
       }
 
       // Parse bestmove completion
@@ -263,7 +256,13 @@ export default function ChessInterface() {
         const normalizedScore = activeColor === 'w' ? rawScore : -rawScore;
 
         // A cancelled search stopped early, so its answer is thrown away
-        if (!discardRef.current) {
+        if (discardRef.current) {
+          // nothing to save
+        } else if (evaluatingLinesRef.current === 2) {
+          const second = tempSecondScoreRef.current;
+          const gap = second === null ? 0 : winChance(rawScore) - winChance(second);
+          setGapCache(prev => ({ ...prev, [finishedFen]: gap }));
+        } else {
           setEvalCache(prev => ({ ...prev, [finishedFen]: normalizedScore }));
           setBestMovesCache(prev => ({ ...prev, [finishedFen]: bestMove }));
           const finishedDepth = evaluatingDepthRef.current;
@@ -318,14 +317,15 @@ export default function ChessInterface() {
   const opening = React.useMemo(() => (openingNames ? findOpening(moves, openingNames) : null), [moves, openingNames]);
 
   // Run the next search: quick looks first, then the deeper pass
-  const gamePositions = [loadedFenStart, ...moves.map(m => m.fen)];
+  const toRefine = unrefined([loadedFenStart, ...moves.map(m => m.fen)], evalCache, depthCache);
+  const toCompare = uncompared(loadedFenStart, moves, bestMovesCache, gapCache);
   useEffect(() => {
     if (evalQueue.length > 0 && !workerRef.current) {
       startEngine();
       return;
     }
     if (engineStatus !== 'ready' || !workerRef.current || evaluatingFenRef.current) return;
-    const next = nextSearch(evalQueue, gamePositions, evalCache, depthCache);
+    const next = nextSearch(evalQueue, toRefine, toCompare);
     if (next) {
       const nextFen = next.fen;
       setEvalQueue(prev => prev.filter(f => f !== nextFen));
@@ -335,8 +335,12 @@ export default function ChessInterface() {
       // Starting the deeper pass with a clear memory gave scores closer to Lichess's than building on the quick one
       if (next.depth === DEEP_DEPTH && evaluatingDepthRef.current !== DEEP_DEPTH) newGameRef.current = true;
       evaluatingDepthRef.current = next.depth;
+      if (next.lines !== evaluatingLinesRef.current) {
+        evaluatingLinesRef.current = next.lines;
+        workerRef.current.postMessage(`setoption name MultiPV value ${next.lines}`);
+      }
       tempScoreRef.current = 0;
-      tempIsMateRef.current = false;
+      tempSecondScoreRef.current = null;
       
       if (newGameRef.current) {
         workerRef.current.postMessage('ucinewgame'); // clears its memory
@@ -351,7 +355,7 @@ export default function ChessInterface() {
         if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
       }, 3000);
     }
-  }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache]);
+  }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache, bestMovesCache, gapCache]);
 
   // Stop the running search and throw away its answer. The engine only becomes 'ready' again
   // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
@@ -422,23 +426,7 @@ export default function ChessInterface() {
         tempChess.move(moves[i].san);
       }
 
-      const isOnlyMove = tempChess.moves().length === 1;
-
-      const move = tempChess.move({ from, to, promotion });
-      if (!move) {
-        console.error("AI tried to make invalid move:", bestMove);
-        setIsAiThinking(false);
-        return;
-      }
-
-      const newMove: MoveItem = {
-        san: move.san,
-        from: move.from,
-        to: move.to,
-        piece: move.piece,
-        fen: tempChess.fen(),
-        isOnlyMove,
-      };
+      const newMove = playMove(tempChess, { from, to, promotion });
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
       setMoves(updatedMoves);
@@ -861,7 +849,7 @@ export default function ChessInterface() {
     };
 
     generateCommentary();
-  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
+  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
   // Load PGN
   const handleLoadPgn = (pgnStr: string) => {
@@ -881,18 +869,7 @@ export default function ChessInterface() {
       const replayChess = new Chess();
       const movesWithFen: MoveItem[] = [];
 
-      for (const m of history) {
-        const isOnlyMove = replayChess.moves().length === 1;
-        replayChess.move(m.san);
-        movesWithFen.push({
-          san: m.san,
-          from: m.from,
-          to: m.to,
-          piece: m.piece,
-          fen: replayChess.fen(),
-          isOnlyMove,
-        });
-      }
+      for (const m of history) movesWithFen.push(playMove(replayChess, m.san));
 
       // Interrupt any current evaluation
       cancelSearch();
@@ -905,6 +882,7 @@ export default function ChessInterface() {
       setEvalCache({ [SAMPLE_FEN]: START_SCORE });
       setBestMovesCache({});
       setDepthCache({});
+      setGapCache({});
       setEvalQueue([SAMPLE_FEN, ...movesWithFen.map(m => m.fen)]);
 
       setCurrentMoveIndex(-1);
@@ -943,6 +921,7 @@ export default function ChessInterface() {
       setEvalCache({});
       setBestMovesCache({});
       setDepthCache({});
+      setGapCache({});
       setEvalQueue([cleanFen]);
       
       setCurrentMoveIndex(-1);
@@ -979,6 +958,7 @@ export default function ChessInterface() {
     setEvalCache({});
     setBestMovesCache({});
     setDepthCache({});
+    setGapCache({});
     setEvalQueue([startFen]);
     
     setCurrentMoveIndex(-1);
@@ -1039,24 +1019,11 @@ export default function ChessInterface() {
         tempChess.move(moves[i].san);
       }
 
-      const isOnlyMove = tempChess.moves().length === 1;
-
-      const move = tempChess.move({
+      const newMove = playMove(tempChess, {
         from: sourceSquare,
         to: targetSquare,
         promotion: 'q', // auto-promote to Queen for simplicity
       });
-
-      if (!move) return false;
-
-      const newMove: MoveItem = {
-        san: move.san,
-        from: move.from,
-        to: move.to,
-        piece: move.piece,
-        fen: tempChess.fen(),
-        isOnlyMove,
-      };
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
       setMoves(updatedMoves);
@@ -1086,7 +1053,7 @@ export default function ChessInterface() {
 
   // The rules live in src/lib/grade.ts
   const getMoveQualityInfo = (index: number) =>
-    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, bookMoves: opening?.moves });
+    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves });
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1745,7 +1712,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {badge}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, opening]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1759,7 +1726,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   const { percent: pgnEvalPercent, evaluated: pgnEvalEvaluated, total: pgnEvalTotal } = getEvaluationProgress();
 
   const { percent: evalPercent, displayEval } = getEvaluationBarStats();
-  const refineCount = unrefined(gamePositions, evalCache, depthCache).length;
+  const refineCount = toRefine.length + toCompare.length;
 
   // Helper to render the Narrator Box in a responsive layout
   const renderNarratorBox = (displayClass: string) => {
