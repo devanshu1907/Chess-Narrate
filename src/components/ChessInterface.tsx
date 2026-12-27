@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
 import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
-import { playMove, type MoveItem } from '../lib/moves';
+import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import PromotionPicker from './PromotionPicker';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
@@ -111,6 +112,9 @@ export default function ChessInterface() {
   const [loadedFenStart, setLoadedFenStart] = useState(SAMPLE_FEN);
   const [moves, setMoves] = useState<MoveItem[]>([]);
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
+  // Both remember their position, so they lapse by themselves as soon as the board shows another one
+  const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
+  const [promoting, setPromoting] = useState<{ fen: string; from: string; to: string } | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
   const [copiedText, setCopiedText] = useState<'fen' | 'pgn' | null>(null);
 
@@ -422,6 +426,14 @@ export default function ChessInterface() {
            (actualPlayerColor === 'black' && activeColor === 'b');
   };
   const isPlayersTurn = getIsPlayersTurn();
+  const canMove = gameMode !== 'play' || (gameStatus === 'active' && !isAiThinking && isPlayersTurn);
+
+  const selectedSquare = canMove && tapped?.fen === positionFen ? tapped.square : null;
+  const targets = React.useMemo(
+    () => (selectedSquare && targetsFrom(positionFen, selectedSquare)) || {},
+    [positionFen, selectedSquare]
+  );
+  const promotion = canMove && promoting?.fen === positionFen ? promoting : null;
 
   // Apply AI move on the board
   const applyAiMove = (bestMove: string) => {
@@ -1025,13 +1037,26 @@ export default function ChessInterface() {
   };
 
 
-  // Handle piece drop on board
-  const onDrop = (sourceSquare: string, targetSquare: string) => {
-    // Play mode checks
-    if (gameMode === 'play') {
-      if (gameStatus !== 'active') return false;
-      if (isAiThinking) return false;
-      if (!isPlayersTurn) return false;
+  // Tap a piece to see its moves, then tap where it should go
+  const handleSquareClick = (square: string) => {
+    if (!canMove) return;
+    if (selectedSquare && targets[square]) {
+      movePiece(selectedSquare, square);
+    } else if (square !== selectedSquare && targetsFrom(positionFen, square)) {
+      setTapped({ fen: positionFen, square });
+    } else {
+      setTapped(null);
+    }
+  };
+
+  // Plays a tapped or dragged move. Without a piece to promote to, a promotion opens the picker instead.
+  const movePiece = (sourceSquare: string, targetSquare: string, promoteTo?: string) => {
+    if (!canMove) return false;
+
+    if (!promoteTo && targetsFrom(positionFen, sourceSquare)?.[targetSquare]?.isPromotion) {
+      setTapped(null);
+      setPromoting({ fen: positionFen, from: sourceSquare, to: targetSquare });
+      return false;
     }
 
     try {
@@ -1045,7 +1070,7 @@ export default function ChessInterface() {
       const newMove = playMove(tempChess, {
         from: sourceSquare,
         to: targetSquare,
-        promotion: 'q', // auto-promote to Queen for simplicity
+        promotion: promoteTo,
       });
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
@@ -1361,7 +1386,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   // Highlight squares from the last move based on move quality
   const getCustomSquareStyles = () => {
-    if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return {};
+    const selected = selectedSquare ? { [selectedSquare]: { backgroundColor: 'rgba(250, 204, 21, 0.35)' } } : {};
+    if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return selected;
     const lastMove = moves[currentMoveIndex];
     
     const styles: Record<string, any> = {
@@ -1392,7 +1418,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       styles[lastMove.to] = { backgroundColor: 'rgba(0, 112, 243, 0.25)' };
     }
     
-    return styles;
+    return { ...styles, ...selected };
   };
 
   // Render SVG Evaluation Line Chart
@@ -1691,9 +1717,17 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       <div style={{ position: 'relative', width: '100%', height: '100%', ...highlightStyle }}>
         {children}
         {badge}
+        {targets[square] && (
+          <div
+            data-target={square}
+            className={`absolute z-10 rounded-full pointer-events-none ${
+              targets[square].isCapture ? 'inset-[4%] border-[5px] border-black/40' : 'inset-[34%] bg-black/40'
+            }`}
+          />
+        )}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1906,20 +1940,30 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             <div 
               className="flex-grow sm:rounded-md overflow-hidden sm:border border-brand-hairline bg-brand-canvas shadow-lvl2 sm:p-2 flex items-center justify-center relative"
             >
-              <div className="w-full aspect-square sm:max-h-[460px]">
+              <div className="w-full aspect-square sm:max-h-[460px] relative">
                 <Chessboard 
                   key={loadedFenStart + boardOrientation}
                   options={{
                     position: positionFen,
-                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? onDrop(sourceSquare, targetSquare) : false,
+                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? movePiece(sourceSquare, targetSquare) : false,
+                    onSquareClick: ({ square }) => handleSquareClick(square),
+                    dragActivationDistance: 8, // a finger wobbles a little, and that should still count as a tap
                     boardOrientation: boardOrientation,
                     squareRenderer: CustomSquareRenderer,
                     squareStyles: getCustomSquareStyles(),
                     darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
                     lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
-                    allowDragging: gameMode === 'play' ? (gameStatus === 'active' && !isAiThinking && isPlayersTurn) : true
+                    allowDragging: canMove
                   }}
                 />
+                {promotion && (
+                  <PromotionPicker
+                    square={promotion.to}
+                    orientation={boardOrientation}
+                    onPick={(piece) => movePiece(promotion.from, promotion.to, piece)}
+                    onCancel={() => setPromoting(null)}
+                  />
+                )}
               </div>
 
               {/* Game Over Banner Overlay */}
