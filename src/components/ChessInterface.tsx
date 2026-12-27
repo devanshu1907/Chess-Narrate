@@ -4,7 +4,12 @@ import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
-import { gradeMove, isWhiteToMove } from '../lib/grade';
+import { gameAccuracy } from '../lib/accuracy';
+import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
+import { playMove, type MoveItem } from '../lib/moves';
+import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
+import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
+import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
 const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
@@ -20,15 +25,7 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 10. Bg5 h6 11. Bxe7 Bxe7 12. O-O-O Rf8 13. Qe4 Bg5+ 14. Kb1 Rf4 15. Qxe5+ Kf7 16. Nxd5 cxd5 17. Bxd5+ Kf8 *`;
 
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-
-interface MoveItem {
-  san: string;
-  from: string;
-  to: string;
-  piece: string;
-  fen: string;
-  isOnlyMove?: boolean;
-}
+const START_SCORE = 35; // shown for the starting position until the engine has run
 
 // Client-side Web Audio synthesized sound effects
 let audioCtx: AudioContext | null = null;
@@ -121,7 +118,9 @@ export default function ChessInterface() {
   const [engineStatus, setEngineStatus] = useState<'loading' | 'ready' | 'evaluating' | 'idle'>('idle');
   const [evalCache, setEvalCache] = useState<Record<string, number>>({});
   const [bestMovesCache, setBestMovesCache] = useState<Record<string, string>>({});
-  const [evalQueue, setEvalQueue] = useState<string[]>([]);
+  const [depthCache, setDepthCache] = useState<Record<string, number>>({}); // how deep each score was searched
+  const [gapCache, setGapCache] = useState<Record<string, number>>({}); // how much worse the second-best move is
+  const [evalQueue, setEvalQueue] = useState<string[]>([]); // positions waiting for their quick look
   
   // Settings & Narration State
   const [narratorPersonality, setNarratorPersonality] = useState<'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'>('sarcastic');
@@ -147,17 +146,23 @@ export default function ChessInterface() {
   const chartPathRef = useRef<SVGPathElement>(null);
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
+  const evaluatingDepthRef = useRef(0);
+  const evaluatingLinesRef = useRef(1);
   const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
   const newGameRef = useRef(false); // true when a game was just loaded and the engine should forget the last one
   const tempScoreRef = useRef<number>(0);
-  const tempIsMateRef = useRef<boolean>(false);
+  const tempSecondScoreRef = useRef<number | null>(null);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadIdRef = useRef(0); // goes up with each load, so a slow one can't replace a newer one
+  const unsavedGameRef = useRef(''); // the loaded game's key, until its finished analysis is saved
   const lastNarratedFenRef = useRef<string | null>(null);
+  const lastNarratedQualityRef = useRef('');
+  const narrationIdRef = useRef(0); // goes up with each comment, so a late reply to an old one is ignored
   const lastSettingsRef = useRef({ personality: '', useGemini: false });
   const handleAiBestMoveRef = useRef<(bestMove: string) => void>(() => {});
 
-  // Initialize AI Stockfish Web Worker
-  useEffect(() => {
+  // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
+  const startAiEngine = () => {
     const aiWorker = new Worker(ENGINE_URL);
     aiWorkerRef.current = aiWorker;
     setAiEngineStatus('loading');
@@ -178,9 +183,17 @@ export default function ChessInterface() {
 
     aiWorker.postMessage('uci');
     aiWorker.postMessage('isready');
+    return aiWorker;
+  };
 
+  // Stop both engines and any sound when leaving the page
+  useEffect(() => {
     return () => {
-      aiWorker.terminate();
+      aiWorkerRef.current?.terminate();
+      workerRef.current?.terminate();
+      aiWorkerRef.current = null;
+      workerRef.current = null;
+      if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       stopGeminiAudio();
       if (typeof window !== 'undefined' && window.speechSynthesis) {
         window.speechSynthesis.cancel();
@@ -209,9 +222,8 @@ export default function ChessInterface() {
     }
   };
 
-  // Initialize Stockfish Web Worker
-  useEffect(() => {
-    // Create worker
+  // Start the analysis engine. Called when the first position needs a score.
+  const startEngine = () => {
     const worker = new Worker(ENGINE_URL);
     workerRef.current = worker;
     setEngineStatus('loading');
@@ -227,13 +239,12 @@ export default function ChessInterface() {
       // Parse score updates
       const cpMatch = line.match(/score cp (-?\d+)/);
       const mateMatch = line.match(/score mate (-?\d+)/);
-      if (cpMatch && evaluatingFenRef.current) {
-        tempScoreRef.current = parseInt(cpMatch[1]);
-        tempIsMateRef.current = false;
-      } else if (mateMatch && evaluatingFenRef.current) {
-        const mateIn = parseInt(mateMatch[1]);
-        tempScoreRef.current = mateIn > 0 ? (10000 - mateIn * 100) : (-10000 - mateIn * 100);
-        tempIsMateRef.current = true;
+      if ((cpMatch || mateMatch) && evaluatingFenRef.current) {
+        const mateIn = mateMatch ? parseInt(mateMatch[1]) : 0;
+        const score = cpMatch ? parseInt(cpMatch[1])
+          : mateIn > 0 ? (10000 - mateIn * 100) : (-10000 - mateIn * 100);
+        if (/ multipv 2 /.test(line)) tempSecondScoreRef.current = score;
+        else tempScoreRef.current = score;
       }
 
       // Parse bestmove completion
@@ -249,9 +260,17 @@ export default function ChessInterface() {
         const normalizedScore = activeColor === 'w' ? rawScore : -rawScore;
 
         // A cancelled search stopped early, so its answer is thrown away
-        if (!discardRef.current) {
+        if (discardRef.current) {
+          // nothing to save
+        } else if (evaluatingLinesRef.current === 2) {
+          const second = tempSecondScoreRef.current;
+          const gap = second === null ? 0 : winChance(rawScore) - winChance(second);
+          setGapCache(prev => ({ ...prev, [finishedFen]: gap }));
+        } else {
           setEvalCache(prev => ({ ...prev, [finishedFen]: normalizedScore }));
           setBestMovesCache(prev => ({ ...prev, [finishedFen]: bestMove }));
+          const finishedDepth = evaluatingDepthRef.current;
+          setDepthCache(prev => ({ ...prev, [finishedFen]: finishedDepth }));
         }
         
         discardRef.current = false;
@@ -263,18 +282,13 @@ export default function ChessInterface() {
     // Initialize UCI protocol
     worker.postMessage('uci');
     worker.postMessage('isready');
-
-    return () => {
-      worker.terminate();
-      if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
+  };
 
   // Populate evaluation queue when moves list or start FEN changes
   useEffect(() => {
+    // Nothing to analyse on an untouched board. Loading a position or starting a match queues its own.
+    if (moves.length === 0) return;
+
     const fensToEval: string[] = [];
     
     // Include starting position if not evaluated
@@ -298,23 +312,46 @@ export default function ChessInterface() {
     }
   }, [moves, loadedFenStart, evalCache]);
 
-  // Process evaluation queue
+  // Opening names download with the first move or game, not with the page
+  const [openingNames, setOpeningNames] = useState<OpeningNames | null>(null);
   useEffect(() => {
-    if (engineStatus === 'ready' && evalQueue.length > 0 && workerRef.current) {
-      const nextFen = evalQueue[0];
-      setEvalQueue(prev => prev.slice(1));
+    if (moves.length === 0 || openingNames) return;
+    loadOpenings().then(setOpeningNames).catch((err) => console.warn('No opening names:', err));
+  }, [moves, openingNames]);
+  const opening = React.useMemo(() => (openingNames ? findOpening(moves, openingNames) : null), [moves, openingNames]);
+
+  // Run the next search: quick looks first, then the deeper pass
+  const toRefine = unrefined([loadedFenStart, ...moves.map(m => m.fen)], evalCache, depthCache);
+  const toCompare = uncompared(loadedFenStart, moves, bestMovesCache, gapCache);
+  useEffect(() => {
+    if (evalQueue.length > 0 && !workerRef.current) {
+      startEngine();
+      return;
+    }
+    if (engineStatus !== 'ready' || !workerRef.current || evaluatingFenRef.current) return;
+    const next = nextSearch(evalQueue, toRefine, toCompare);
+    if (next) {
+      const nextFen = next.fen;
+      setEvalQueue(prev => prev.filter(f => f !== nextFen));
       
       setEngineStatus('evaluating');
       evaluatingFenRef.current = nextFen;
+      // Starting the deeper pass with a clear memory gave scores closer to Lichess's than building on the quick one
+      if (next.depth === DEEP_DEPTH && evaluatingDepthRef.current !== DEEP_DEPTH) newGameRef.current = true;
+      evaluatingDepthRef.current = next.depth;
+      if (next.lines !== evaluatingLinesRef.current) {
+        evaluatingLinesRef.current = next.lines;
+        workerRef.current.postMessage(`setoption name MultiPV value ${next.lines}`);
+      }
       tempScoreRef.current = 0;
-      tempIsMateRef.current = false;
+      tempSecondScoreRef.current = null;
       
       if (newGameRef.current) {
-        workerRef.current.postMessage('ucinewgame'); // clears its memory, so a reload scores the same
+        workerRef.current.postMessage('ucinewgame'); // clears its memory
         newGameRef.current = false;
       }
       workerRef.current.postMessage(`position fen ${nextFen}`);
-      workerRef.current.postMessage('go depth 10');
+      workerRef.current.postMessage(`go depth ${next.depth}`);
 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
@@ -322,7 +359,17 @@ export default function ChessInterface() {
         if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
       }, 3000);
     }
-  }, [evalQueue, engineStatus]);
+  }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache, bestMovesCache, gapCache]);
+
+  // Save a loaded game once all three passes are done. If moves were added to it, it is no longer that game.
+  useEffect(() => {
+    if (!unsavedGameRef.current || moves.length === 0 || evalQueue.length > 0 || toRefine.length > 0 || toCompare.length > 0) return;
+    if (gameKey(loadedFenStart, moves) !== unsavedGameRef.current) return;
+    const positions = [loadedFenStart, ...moves.map(m => m.fen)];
+    if (positions.some(fen => depthCache[fen] !== DEEP_DEPTH)) return;
+    saveAnalysis(unsavedGameRef.current, { evalCache, bestMovesCache, gapCache });
+    unsavedGameRef.current = '';
+  }, [moves, loadedFenStart, evalQueue, evalCache, bestMovesCache, depthCache, gapCache]);
 
   // Stop the running search and throw away its answer. The engine only becomes 'ready' again
   // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
@@ -393,23 +440,7 @@ export default function ChessInterface() {
         tempChess.move(moves[i].san);
       }
 
-      const isOnlyMove = tempChess.moves().length === 1;
-
-      const move = tempChess.move({ from, to, promotion });
-      if (!move) {
-        console.error("AI tried to make invalid move:", bestMove);
-        setIsAiThinking(false);
-        return;
-      }
-
-      const newMove: MoveItem = {
-        san: move.san,
-        from: move.from,
-        to: move.to,
-        piece: move.piece,
-        fen: tempChess.fen(),
-        isOnlyMove,
-      };
+      const newMove = playMove(tempChess, { from, to, promotion });
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
       setMoves(updatedMoves);
@@ -444,7 +475,7 @@ export default function ChessInterface() {
 
   // Trigger AI move search
   const triggerAiMove = (currentMoves: MoveItem[], currentIndex: number) => {
-    if (!aiWorkerRef.current || isAiThinking || gameStatus !== 'active') return;
+    if (isAiThinking || gameStatus !== 'active') return;
 
     const tempChess = new Chess(loadedFenStart);
     for (let i = 0; i <= currentIndex; i++) {
@@ -477,8 +508,9 @@ export default function ChessInterface() {
         break;
     }
 
-    aiWorkerRef.current.postMessage(`setoption name Skill Level value ${skillLevel}`);
-    aiWorkerRef.current.postMessage(`position fen ${tempChess.fen()}`);
+    const aiWorker = aiWorkerRef.current ?? startAiEngine();
+    aiWorker.postMessage(`setoption name Skill Level value ${skillLevel}`);
+    aiWorker.postMessage(`position fen ${tempChess.fen()}`);
     
     // Add artificial delay for human-like speed
     const delay = aiDifficulty === 'easy' ? 400 : (aiDifficulty === 'medium' ? 800 : 0);
@@ -742,9 +774,15 @@ export default function ChessInterface() {
 
     // Check if settings or FEN changed to prevent redundant commentary triggers
     const settingsChanged = lastSettingsRef.current.personality !== narratorPersonality || lastSettingsRef.current.useGemini !== useGemini;
-    if (lastNarratedFenRef.current === activeFen && !settingsChanged) {
+    const alreadyNarrated = lastNarratedFenRef.current === activeFen && !settingsChanged;
+    // The deeper pass can change a verdict. Then the comment is rewritten, but not read aloud again.
+    const verdict = getMoveQualityInfo(currentMoveIndex)?.quality ?? '';
+    const isCorrection = alreadyNarrated && verdict !== lastNarratedQualityRef.current;
+    if (alreadyNarrated && !isCorrection) {
       return;
     }
+    const narrationId = ++narrationIdRef.current;
+    lastNarratedQualityRef.current = verdict;
 
     if (currentMoveIndex === -1) {
       setNarratorText("Ready to analyze. Make a move or choose a historical game to step through the moves.");
@@ -784,8 +822,6 @@ export default function ChessInterface() {
     // The narrator has no lines for book moves, so it treats them as good ones
     const narrationQuality = baseQuality === 'book' ? 'good' : baseQuality;
 
-    let isCurrent = true;
-
     const tempChessForEnd = new Chess(loadedFenStart);
     for (let i = 0; i <= currentMoveIndex; i++) {
       tempChessForEnd.move(moves[i].san);
@@ -820,21 +856,18 @@ export default function ChessInterface() {
         }
       }
 
-      if (isCurrent) {
+      if (narrationId === narrationIdRef.current) {
         setNarratorText(response);
-        if (autoSpeak) speakText(response);
+        if (autoSpeak && !isCorrection) speakText(response);
       }
     };
 
     generateCommentary();
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
+  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
   // Load PGN
-  const handleLoadPgn = (pgnStr: string) => {
+  const handleLoadPgn = async (pgnStr: string) => {
+    const loadId = ++loadIdRef.current;
     setError('');
     setIsPlaying(false);
     try {
@@ -851,18 +884,12 @@ export default function ChessInterface() {
       const replayChess = new Chess();
       const movesWithFen: MoveItem[] = [];
 
-      for (const m of history) {
-        const isOnlyMove = replayChess.moves().length === 1;
-        replayChess.move(m.san);
-        movesWithFen.push({
-          san: m.san,
-          from: m.from,
-          to: m.to,
-          piece: m.piece,
-          fen: replayChess.fen(),
-          isOnlyMove,
-        });
-      }
+      for (const m of history) movesWithFen.push(playMove(replayChess, m.san));
+
+      const key = gameKey(SAMPLE_FEN, movesWithFen);
+      const saved = await loadAnalysis(key);
+      if (loadId !== loadIdRef.current) return;
+      unsavedGameRef.current = saved ? '' : key;
 
       // Interrupt any current evaluation
       cancelSearch();
@@ -872,9 +899,12 @@ export default function ChessInterface() {
       setLoadedFenStart(SAMPLE_FEN);
       
       // Reset caches for the new game but preserve starting position
-      setEvalCache({ [SAMPLE_FEN]: 35 });
-      setBestMovesCache({});
-      setEvalQueue([SAMPLE_FEN, ...movesWithFen.map(m => m.fen)]);
+      const positions = [SAMPLE_FEN, ...movesWithFen.map(m => m.fen)];
+      setEvalCache(saved?.evalCache ?? { [SAMPLE_FEN]: START_SCORE });
+      setBestMovesCache(saved?.bestMovesCache ?? {});
+      setGapCache(saved?.gapCache ?? {});
+      setDepthCache(saved ? Object.fromEntries(positions.map(fen => [fen, DEEP_DEPTH])) : {});
+      setEvalQueue(saved ? [] : positions);
 
       setCurrentMoveIndex(-1);
       setPositionFen(SAMPLE_FEN);
@@ -891,6 +921,7 @@ export default function ChessInterface() {
 
   // Load FEN
   const handleLoadFen = (fenStr: string) => {
+    loadIdRef.current++;
     setError('');
     setIsPlaying(false);
     try {
@@ -911,6 +942,8 @@ export default function ChessInterface() {
       setLoadedFenStart(cleanFen);
       setEvalCache({});
       setBestMovesCache({});
+      setDepthCache({});
+      setGapCache({});
       setEvalQueue([cleanFen]);
       
       setCurrentMoveIndex(-1);
@@ -927,6 +960,7 @@ export default function ChessInterface() {
   };
 
   const handleStartPlayGame = () => {
+    loadIdRef.current++;
     setError('');
     setIsPlaying(false);
     
@@ -946,6 +980,8 @@ export default function ChessInterface() {
     
     setEvalCache({});
     setBestMovesCache({});
+    setDepthCache({});
+    setGapCache({});
     setEvalQueue([startFen]);
     
     setCurrentMoveIndex(-1);
@@ -1006,24 +1042,11 @@ export default function ChessInterface() {
         tempChess.move(moves[i].san);
       }
 
-      const isOnlyMove = tempChess.moves().length === 1;
-
-      const move = tempChess.move({
+      const newMove = playMove(tempChess, {
         from: sourceSquare,
         to: targetSquare,
         promotion: 'q', // auto-promote to Queen for simplicity
       });
-
-      if (!move) return false;
-
-      const newMove: MoveItem = {
-        san: move.san,
-        from: move.from,
-        to: move.to,
-        piece: move.piece,
-        fen: tempChess.fen(),
-        isOnlyMove,
-      };
 
       const updatedMoves = [...moves.slice(0, currentMoveIndex + 1), newMove];
       setMoves(updatedMoves);
@@ -1053,7 +1076,7 @@ export default function ChessInterface() {
 
   // The rules live in src/lib/grade.ts
   const getMoveQualityInfo = (index: number) =>
-    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache });
+    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves });
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1100,44 +1123,6 @@ export default function ChessInterface() {
     return count;
   };
 
-  // Move Quality Weights for Accuracy Calculations
-  const QUALITY_WEIGHTS: Record<string, number> = {
-    brilliant: 100,
-    best: 100,
-    only_move: 100,
-    book: 100,
-    excellent: 95,
-    good: 80,
-    interesting: 75,
-    unclear: 70,
-    dubious: 50,
-    mistake: 30,
-    blunder: 0
-  };
-
-  // Calculate Accuracy percentage for White or Black
-  const calculateAccuracy = (color: 'white' | 'black') => {
-    let totalWeight = 0;
-    let count = 0;
-
-    moves.forEach((_, idx) => {
-      const isWhite = isWhiteMove(idx);
-      if ((color === 'white' && !isWhite) || (color === 'black' && isWhite)) return;
-
-      const qualityInfo = getMoveQualityInfo(idx);
-      const quality = qualityInfo ? qualityInfo.quality : 'good';
-      totalWeight += QUALITY_WEIGHTS[quality] !== undefined ? QUALITY_WEIGHTS[quality] : 80;
-      count++;
-    });
-
-    return count > 0 ? Math.round(totalWeight / count) : 100;
-  };
-
-  // Estimate Elo based on Accuracy
-  const estimateElo = (accuracy: number) => {
-    return Math.round(400 + Math.pow(accuracy / 100, 2) * 2100);
-  };
-
   // Find the turning point of the game (the error that gave up the most winning chances)
   const getTurningPoint = () => {
     let maxDrop = 0;
@@ -1160,10 +1145,8 @@ export default function ChessInterface() {
 
   // Offline local fallback report card summary builder
   const generateLocalReportCard = (
-    whiteAccuracy: number,
-    blackAccuracy: number,
-    whiteElo: number,
-    blackElo: number,
+    whiteAccuracy: string,
+    blackAccuracy: string,
     whiteStats: any,
     blackStats: any,
     personality: string
@@ -1180,13 +1163,13 @@ export default function ChessInterface() {
     let advice = '';
 
     if (personality === 'pirate') {
-      intro = `Ahoy! A fine battle on the high seas! White fought with an accuracy of ${whiteAccuracy}% (Estimated Rating: ${whiteElo}), while Black sailed with ${blackAccuracy}% (Estimated Rating: ${blackElo}).`;
+      intro = `Ahoy! A fine battle on the high seas! White fought with an accuracy of ${whiteAccuracy}, while Black sailed with ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` Shiver me timbers! ${turningText} This is where the crew walked the plank!`;
       }
       advice = ` Keep yer eyes on the horizon and guard yer treasure next time, ye scallywags!`;
     } else if (personality === 'sarcastic') {
-      intro = `Well, that was certainly a game of chess. White played with ${whiteAccuracy}% accuracy (Elo: ${whiteElo}), and Black managed ${blackAccuracy}% (Elo: ${blackElo}).`;
+      intro = `Well, that was certainly a game of chess. White played with ${whiteAccuracy} accuracy, and Black managed ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` ${turningText} Stockfish wept. A truly historic donation of material.`;
       } else {
@@ -1194,13 +1177,13 @@ export default function ChessInterface() {
       }
       advice = ` Perhaps both of you should practice against a brick wall. It might make fewer mistakes.`;
     } else if (personality === 'grandmaster') {
-      intro = `The match concluded with White showing an accuracy rating of ${whiteAccuracy}% (Est. Elo: ${whiteElo}), compared to Black's ${blackAccuracy}% (Est. Elo: ${blackElo}).`;
+      intro = `The match concluded with White showing an accuracy of ${whiteAccuracy}, compared to Black's ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` Positional balance collapsed under pressure. ${turningText} This tactical error determined the outcome.`;
       }
       advice = ` Refine your opening setups and focus on calculating forcing lines.`;
     } else {
-      intro = `What a fantastic game! White played with a wonderful ${whiteAccuracy}% accuracy (Estimated Elo: ${whiteElo}), and Black showed great effort at ${blackAccuracy}% (Estimated Elo: ${blackElo}).`;
+      intro = `What a fantastic game! White's accuracy was ${whiteAccuracy}, and Black's was ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` ${turningText} Don't worry, mistakes are the best way to learn!`;
       }
@@ -1213,10 +1196,10 @@ export default function ChessInterface() {
   // Render the post-game review panel
   const renderGameReview = () => {
     const { whiteStats, blackStats } = calculateStats();
-    const whiteAccuracy = calculateAccuracy('white');
-    const blackAccuracy = calculateAccuracy('black');
-    const whiteElo = estimateElo(whiteAccuracy);
-    const blackElo = estimateElo(blackAccuracy);
+    const accuracy = gameAccuracy([loadedFenStart, ...moves.map(m => m.fen)], evalCache);
+    // A side that never moved has no accuracy
+    const whiteAccuracy = accuracy.white === null ? 'n/a' : `${accuracy.white}%`;
+    const blackAccuracy = accuracy.black === null ? 'n/a' : `${accuracy.black}%`;
 
     // Filter key moments (Brilliants, Blunders, Mistakes)
     const keyMoments: { idx: number; move: MoveItem; qualityInfo: any }[] = [];
@@ -1244,8 +1227,8 @@ export default function ChessInterface() {
           const prompt = `You are a professional, witty chess coach and analyst. Write a post-game "report card" summary for this chess match in the voice of a ${narratorPersonality} chess commentator.
 Here are the game details:
 Moves played: ${pgnString}
-White Accuracy: ${whiteAccuracy}% (Estimated Elo: ${whiteElo})
-Black Accuracy: ${blackAccuracy}% (Estimated Elo: ${blackElo})
+White Accuracy: ${whiteAccuracy}
+Black Accuracy: ${blackAccuracy}
 White Move Breakdown: Brilliants: ${whiteStats.brilliant}, Bests: ${whiteStats.best}, Excellents: ${whiteStats.excellent}, Goods: ${whiteStats.good}, Books: ${whiteStats.book}, Mistakes: ${whiteStats.mistake}, Blunders: ${whiteStats.blunder}
 Black Move Breakdown: Brilliants: ${blackStats.brilliant}, Bests: ${blackStats.best}, Excellents: ${blackStats.excellent}, Goods: ${blackStats.good}, Books: ${blackStats.book}, Mistakes: ${blackStats.mistake}, Blunders: ${blackStats.blunder}
 ${turningPointText}
@@ -1254,12 +1237,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           review = await askGemini(prompt, geminiApiKey, 1000);
         } else {
-          review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
+          review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
         }
         setGameReviewText(review);
       } catch (err: any) {
         console.error("Game Review API Error:", err);
-        const fallback = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
+        const fallback = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
         setGameReviewText(`[Gemini Error: ${err.message}]. Fallback:\n\n${fallback}`);
       } finally {
         setIsGeneratingReview(false);
@@ -1268,18 +1251,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
     return (
       <div className="flex flex-col gap-5 flex-grow animate-fadeIn">
-        {/* 1. Accuracy & Estimated Elo Panels */}
+        {/* 1. Accuracy Panels */}
         <div className="grid grid-cols-2 gap-4">
           <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
             <span className="text-[10px] font-mono uppercase text-brand-body">White Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{whiteAccuracy}%</span>
-            <span className="text-xs font-mono text-brand-mute">Est. Rating: {whiteElo}</span>
+            <span className="text-3xl font-sans font-semibold text-brand-ink">{whiteAccuracy}</span>
           </div>
 
           <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
             <span className="text-[10px] font-mono uppercase text-brand-body">Black Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{blackAccuracy}%</span>
-            <span className="text-xs font-mono text-brand-mute">Est. Rating: {blackElo}</span>
+            <span className="text-3xl font-sans font-semibold text-brand-ink">{blackAccuracy}</span>
           </div>
         </div>
 
@@ -1314,10 +1295,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               </p>
               <button
                 onClick={handleGenerateReview}
-                disabled={isGeneratingReview}
+                disabled={isGeneratingReview || toRefine.length > 0} // the accuracy can still move a lot until the deep pass ends
                 className="px-4 py-2 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer shadow-lvl2"
               >
-                {isGeneratingReview ? 'Analyzing Game Narrative...' : 'Generate Game Review'}
+                {isGeneratingReview ? 'Analyzing Game Narrative...' : toRefine.length > 0 ? 'Checking the scores...' : 'Generate Game Review'}
               </button>
             </div>
           )}
@@ -1650,7 +1631,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Calculate height and stats for the vertical evaluation bar
   const getEvaluationBarStats = () => {
     const activeFen = currentMoveIndex === -1 ? loadedFenStart : (moves[currentMoveIndex]?.fen || loadedFenStart);
-    const scoreVal = evalCache[activeFen];
+    const scoreVal = evalCache[activeFen] ?? (activeFen === SAMPLE_FEN ? START_SCORE : undefined);
     
     if (scoreVal === undefined) {
       return {
@@ -1712,7 +1693,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {badge}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1726,6 +1707,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   const { percent: pgnEvalPercent, evaluated: pgnEvalEvaluated, total: pgnEvalTotal } = getEvaluationProgress();
 
   const { percent: evalPercent, displayEval } = getEvaluationBarStats();
+  const refineCount = toRefine.length + toCompare.length;
 
   // Helper to render the Narrator Box in a responsive layout
   const renderNarratorBox = (displayClass: string) => {
@@ -2079,6 +2061,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <span>Status: <span className="text-brand-ink capitalize">{engineStatus}</span></span>
+              {evalQueue.length === 0 && refineCount > 0 && <span className="text-brand-body">Double-checking: {refineCount} left</span>}
               {evalQueue.length > 0 && <span className="animate-pulse text-brand-accent font-semibold">Analyzing queue: {evalQueue.length} positions left</span>}
             </>
           )}
@@ -2402,6 +2385,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             renderGameReview()
           ) : (
             <>
+              {opening && (
+                <p className="text-xs font-sans text-brand-body mb-3">
+                  Opening: <span className="font-semibold text-brand-ink">{opening.name}</span>
+                </p>
+              )}
               {renderMoveList()}
 
               {/* Move quality statistics */}
