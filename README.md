@@ -58,6 +58,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Whole PGNs**: Reads names, ratings, the result, clock times and custom starting positions.
 * **Welcome Back**: Remembers the last username in the browser, and offers the newest game in one tap on the next visit.
 * **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. Clock times are left out.
+* **Link Previews**: A shared link shows the players' names and the position before the turning point in chat apps. Two small Cloudflare functions in `functions/` do this.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 
@@ -84,7 +85,7 @@ The server will start at `http://localhost:4321` and serve static files with COO
 
 ## 🌐 Hosting & Hosting Costs
 
-Because the website runs entirely client-side, it costs **$0** to host. You can deploy it directly to free hosting platforms such as:
+Almost everything runs in the browser, so it costs **$0** to host. The previews of shared links need Cloudflare Pages (`npm run deploy` includes them). To try them locally, build the site and run `npx wrangler pages dev dist`. Everything else also works on other free hosts:
 * **Cloudflare Pages**
 * **Vercel**
 * **Netlify**

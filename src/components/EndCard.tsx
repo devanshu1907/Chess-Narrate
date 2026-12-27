@@ -22,8 +22,10 @@ export default function EndCard({ game, beats, details, side, pieces, onReplay }
   const { headline, turningPoint, star, lesson } = useMemo(() => endCard(game, beats, details), [game, beats, details]);
   const [copied, setCopied] = useState<Side | null>(null);
 
+  const turningIndex = beats.find(({ reasons }) => reasons.includes('turning_point'))?.index;
+
   const copyLink = async (theirSide: Side) => {
-    const link = shareLink(window.location.origin, game.startFen, game.moves, details, theirSide);
+    const link = shareLink(window.location.origin, game, details, theirSide, turningIndex);
     try {
       await navigator.clipboard.writeText(link);
       setCopied(theirSide);

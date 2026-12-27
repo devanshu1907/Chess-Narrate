@@ -1333,7 +1333,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
     const textToCopy = type === 'fen' ? positionFen
       : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, loadedFenStart, moves, currentDetails, fanSide);
+      : shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
+        canBroadcast ? turningPoint(gradedGame)?.index : undefined);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopiedText(type);

@@ -2,11 +2,10 @@
 import { Chess } from 'chess.js';
 import { playMove, type MoveItem } from './moves';
 import type { GameDetails, PgnGame, Side } from './pgn';
+import { MAX_NAME, packBoard, SIDES, type Played } from './preview';
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const RESULTS = { '1-0': '1', '0-1': '0', '1/2-1/2': 'h' } as const;
-const SIDES = { white: 'w', black: 'b' } as const;
-const MAX_NAME = 40;
 const START = new Chess().fen();
 
 export interface SharedGame extends PgnGame {
@@ -81,4 +80,13 @@ export function unpackGame(search: string): SharedGame {
   };
 }
 
-export const shareLink = (origin: string, ...game: Parameters<typeof packGame>) => `${origin}/g/?${packGame(...game)}`;
+// The link to send. It also holds the position for its preview: the one before turningPoint, if the analysis found it.
+export function shareLink(
+  origin: string,
+  { startFen, moves }: { startFen: string; moves: Played[] },
+  details: GameDetails | null,
+  side: Side | null,
+  turningPoint?: number,
+): string {
+  return `${origin}/g/?${packGame(startFen, moves, details, side)}&p=${packBoard(startFen, moves, turningPoint)}`;
+}
