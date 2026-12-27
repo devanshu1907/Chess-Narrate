@@ -6,8 +6,9 @@ import { STORIES } from '../data/stories';
 ---
 
 <Layout title="ChessNarrate — Strategic Analysis">
-	<section class="max-w-7xl w-full mx-auto flex flex-col gap-6">
-		<div class="flex flex-col gap-2 max-w-2xl">
+	<section class="max-w-7xl w-full mx-auto flex flex-col gap-6 max-sm:-mt-6">
+		<!-- Phones show the board first, so the intro is there only for screen readers and search engines -->
+		<div class="flex flex-col gap-2 max-w-2xl max-sm:sr-only">
 			<h1 class="text-3xl md:text-4xl font-sans font-semibold tracking-tight text-brand-ink">
 				Analyze your chess games.
 			</h1>
@@ -16,7 +17,7 @@ import { STORIES } from '../data/stories';
 			</p>
 		</div>
 
-		<div class="mt-4">
+		<div class="sm:mt-4">
 			<ChessInterface client:only="react" />
 		</div>
 
