@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readInput } from '../lib/input';
+import { loadPlayer, savePlayer } from '../lib/player';
 import { unpackGame } from '../lib/share';
 import type { PgnGame } from '../lib/pgn';
 import { ImportError, latestGames, lichessGamePgn, SITES, type ImportedGame, type Site } from '../lib/import';
@@ -7,6 +8,7 @@ import { ImportError, latestGames, lichessGamePgn, SITES, type ImportedGame, typ
 interface Props {
   inputId: string;
   samplePgn: string;
+  initialGames: ImportedGame[]; // the saved player's latest games, if they are already here
   onPgn: (pgn: string, color?: 'white' | 'black') => Promise<string>; // returns what went wrong, or nothing
   onFen: (fen: string) => void;
   onShared: (game: PgnGame) => void;
@@ -16,10 +18,10 @@ const OUTCOME_COLOR = { Won: 'text-emerald-600', Lost: 'text-brand-danger', Draw
 const formatDate = (time: number) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 // One box for a username, a game, a position or a Lichess link. A username lists the latest games to pick from.
-export default function GameImport({ inputId, samplePgn, onPgn, onFen, onShared }: Props) {
-  const [site, setSite] = useState<Site>('chesscom');
-  const [text, setText] = useState('');
-  const [games, setGames] = useState<ImportedGame[]>([]);
+export default function GameImport({ inputId, samplePgn, initialGames, onPgn, onFen, onShared }: Props) {
+  const [site, setSite] = useState<Site>(() => loadPlayer()?.site ?? 'chesscom');
+  const [text, setText] = useState(() => loadPlayer()?.name ?? '');
+  const [games, setGames] = useState<ImportedGame[]>(initialGames);
   const [pickedId, setPickedId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -58,8 +60,11 @@ export default function GameImport({ inputId, samplePgn, onPgn, onFen, onShared 
         if (isCurrent()) setError(wrong);
       } else {
         if (input.site) setSite(input.site);
-        const found = await latestGames(input.site ?? site, input.name);
-        if (isCurrent()) setGames(found);
+        const from = input.site ?? site;
+        const found = await latestGames(from, input.name);
+        if (!isCurrent()) return;
+        setGames(found);
+        savePlayer(from, input.name, found);
       }
     } catch (err) {
       if (!isCurrent()) return;

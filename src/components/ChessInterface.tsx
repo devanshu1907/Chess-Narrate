@@ -12,6 +12,9 @@ import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { PgnError, readPgn, type GameDetails, type PgnGame } from '../lib/pgn';
 import { shareLink, unpackGame } from '../lib/share';
+import type { ImportedGame } from '../lib/import';
+import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
+import WelcomeBack from './WelcomeBack';
 import GameImport from './GameImport';
 import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
@@ -48,6 +51,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(isSharedGame);
   const [linkError, setLinkError] = useState('');
+  const [player, setPlayer] = useState(() => (isSharedGame ? null : loadPlayer())); // someone to welcome back
+  const [playerGames, setPlayerGames] = useState<ImportedGame[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
 
   // Play vs AI state
@@ -1809,6 +1814,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
   const isStartScreen = !hasStarted && moves.length === 0;
 
+  // Once their games are on screen, the next visit counts new ones from here
+  const markGamesSeen = () => {
+    if (player && playerGames.length > 0) savePlayer(player.site, player.name, playerGames);
+  };
+
   const startPlaying = () => {
     setHasStarted(true);
     setGameMode('play');
@@ -2093,14 +2103,33 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
           <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
           {linkError && <p role="alert" className="text-base text-brand-danger max-w-sm">{linkError}</p>}
+          {player && (
+            <WelcomeBack
+              player={player}
+              onGames={setPlayerGames}
+              onOpen={(game) => {
+                markGamesSeen();
+                setHasStarted(true);
+                handleLoadPgn(game.pgn, game.userColor);
+              }}
+              onForget={() => {
+                forgetPlayer();
+                setPlayer(null);
+                setPlayerGames([]);
+              }}
+            />
+          )}
           <button
             onClick={() => {
+              markGamesSeen();
               flushSync(() => setHasStarted(true)); // the box has to exist before it can take the cursor
               document.getElementById('chess-input')?.focus();
             }}
-            className="px-8 py-3 rounded-pill text-base font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            className={`px-8 py-3 rounded-pill text-base font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+              player ? 'border border-brand-hairline-strong text-brand-ink' : 'bg-brand-primary text-brand-on-primary'
+            }`}
           >
-            Analyze a game
+            {player ? 'Analyze another game' : 'Analyze a game'}
           </button>
           <button
             onClick={startPlaying}
@@ -2277,7 +2306,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
-              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openGame} />
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openGame} />
             </>
           )}
         </div>
