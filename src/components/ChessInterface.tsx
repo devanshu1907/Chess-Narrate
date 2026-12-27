@@ -2260,7 +2260,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               {/* Gemini Key Config */}
               <div className="flex flex-col gap-2 pt-2 border-t border-brand-hairline">
                 <div className="flex justify-between items-center select-none">
-                  <span className="text-[11px] font-mono text-brand-body">Use Gemini Live API</span>
+                  <span className="text-[11px] font-mono text-brand-body">Use Gemini API</span>
                   <input 
                     type="checkbox"
                     checked={useGemini}

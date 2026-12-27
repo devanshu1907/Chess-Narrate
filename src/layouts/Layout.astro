@@ -8,7 +8,7 @@ interface Props {
 
 const { 
 	title = "Chess Analysis & ChessNarrate — Free Online Chess Engine Board", 
-	description = "Analyze chess games with our free online chess analysis board. Run local Stockfish engine analysis, upload PGNs, play chess against computer, and get ChessNarrate narratives." 
+	description = "Analyze chess games with our free online chess analysis board. Paste a PGN, run Stockfish in your browser, play against the computer, and get a narrator's comment on each move." 
 } = Astro.props;
 ---
 
@@ -132,7 +132,7 @@ const {
 		<footer class="border-t border-brand-hairline bg-brand-canvas/30 backdrop-blur-xs py-6 text-xs text-brand-body font-mono relative z-10">
 			<div class="max-w-7xl mx-auto px-4 md:px-8 flex flex-col md:flex-row justify-between items-center gap-4">
 				<div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center md:text-left">
-					<p>ChessNarrate. Powered by client-side Stockfish WASM.</p>
+					<p>ChessNarrate. Powered by Stockfish, running in your browser.</p>
 					<p class="hidden sm:inline text-brand-hairline-strong">|</p>
 					<p>&copy; {new Date().getFullYear()} Devanshu Yadav. All rights reserved.</p>
 				</div>

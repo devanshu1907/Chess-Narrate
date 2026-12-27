@@ -4,7 +4,7 @@ import Layout from '../layouts/Layout.astro';
 
 <Layout 
 	title="Privacy Policy | Chess Data Protection" 
-	description="Understand our privacy policy. ChessNarrate operates client-side and does not upload your chess games or FEN strings to remote servers."
+	description="Understand our privacy policy. Your games are analyzed on your own device. See what ChessNarrate saves in your browser, and what goes to Google."
 >
 	<section class="max-w-3xl mx-auto flex flex-col gap-8 py-4 font-sans select-none">
 		<div class="flex flex-col gap-3">
@@ -15,7 +15,7 @@ import Layout from '../layouts/Layout.astro';
 				Privacy Policy
 			</h1>
 			<p class="text-brand-body text-sm sm:text-base leading-relaxed">
-				Last updated: July 8, 2026. Your privacy is our absolute priority.
+				Last updated: December 27, 2026.
 			</p>
 		</div>
 
@@ -24,10 +24,10 @@ import Layout from '../layouts/Layout.astro';
 		<div class="flex flex-col gap-6 text-sm sm:text-base text-brand-body leading-relaxed">
 			<div>
 				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
-					1. Local-First Processing (No Data Collection)
+					1. Your Games Stay on Your Device
 				</h2>
 				<p>
-					All core chess engine calculations (powered by Stockfish) are performed <strong>locally in your browser</strong> using client-side Web Workers. Your FEN strings, PGN games, and board move lists are processed on your local device's memory. We do not store, collect, or upload your chess data to any external database or remote server.
+					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database, and we never receive your games. The one exception is the optional Gemini feature in section 3, which sends moves to Google.
 				</p>
 			</div>
 
@@ -36,34 +36,43 @@ import Layout from '../layouts/Layout.astro';
 					2. Local Storage Usage
 				</h2>
 				<p>
-					We use the browser's <code>localStorage</code> feature for your convenience to save configurations locally (such as your theme preferences, voice auto-speak settings, and optional Gemini API keys). This data stays entirely on your computer and is never sent back to us.
+					We use the browser's <code>localStorage</code> to remember your theme, your auto-speak setting, the story badges you earn and, if you add one, your Gemini API key. This stays in your browser and is never sent to us. Your Gemini key is sent only to Google, with each Gemini request. Clearing this site's data in your browser removes all of it.
 				</p>
 			</div>
 
 			<div>
 				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
-					3. Optional Gemini AI API Calls
+					3. Optional Gemini AI and Voices
 				</h2>
 				<p>
-					If you enable the Gemini AI integration by providing your own API key, ChessNarrate will send positional evaluations (FENS, move scores) to Google's Gemini API endpoints to generate custom strategic comments. This communication is direct between your browser and Google's API server. Google's own privacy rules govern how they handle API requests.
+					If you add your own Gemini API key, your browser sends requests straight to Google. A move comment sends the move, its rating, the score change and the engine's best move. A game review sends all the moves and both sides' statistics. Spoken commentary sends the text to be read aloud. Google's own privacy rules cover what it does with them. Without a key, speech uses your browser's voices, and some browsers create those online too.
 				</p>
 			</div>
 
 			<div>
 				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
-					4. No Cookies or Tracking
+					4. Analytics and Cookies
 				</h2>
 				<p>
-					ChessNarrate does not use tracking cookies, analytics scripts, or advertisement networks. We do not track your browsing history or compile user profiles.
+					We use Google Analytics on every page to count visits and see which pages people use. It sets cookies (their names start with <code>_ga</code>) and sends Google details such as the page address, your browser and device type, and your approximate location. We don't send it your games, and we don't show ads. You can stop it by blocking cookies and scripts from Google Analytics in your browser.
 				</p>
 			</div>
 
 			<div>
 				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
-					5. Contact Us
+					5. Files From Other Companies
 				</h2>
 				<p>
-					If you have any questions about this Privacy Policy or how your local browser data is handled, feel free to visit our <a href="/contact" class="text-brand-accent hover:underline">Contact page</a> to send us a message.
+					Your browser downloads the fonts from Google Fonts and the chess engine from Cloudflare's cdnjs. Like any website you visit, they and our web host can see your IP address when it does.
+				</p>
+			</div>
+
+			<div>
+				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
+					6. Contact Us
+				</h2>
+				<p>
+					Questions about this policy or your data? Email <a href="mailto:admin@chessnarrate.com" class="text-brand-accent hover:underline">admin@chessnarrate.com</a>. If you email us, we receive your address and whatever you write. For anything else, see our <a href="/contact" class="text-brand-accent hover:underline">Contact page</a>.
 				</p>
 			</div>
 		</div>

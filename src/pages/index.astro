@@ -12,7 +12,7 @@ import { STORIES } from '../data/stories';
 				Analyze your chess games.
 			</h1>
 			<p class="text-brand-body text-sm md:text-base leading-relaxed">
-				Upload a FEN string or paste a full PGN game to step through the moves. Client-side engines do the calculations while the Narrator analyzes the story.
+				Paste a full PGN game or a FEN position and step through the moves. The engine scores each one in your browser, and the Narrator comments as you go.
 			</p>
 		</div>
 
@@ -27,7 +27,7 @@ import { STORIES } from '../data/stories';
 					Learn from Chess History<span class="text-brand-accent">.</span>
 				</h2>
 				<p class="text-brand-body text-sm leading-relaxed max-w-2xl">
-					Step through legendary games with AI commentary and test your skills with interactive guess-the-move challenges.
+					Step through legendary games with narrator commentary and test your skills with interactive guess-the-move challenges.
 				</p>
 			</div>
 
@@ -53,7 +53,7 @@ import { STORIES } from '../data/stories';
 		<article class="mt-16 border-t border-brand-hairline pt-12 max-w-4xl flex flex-col gap-6 font-sans select-none">
 			<header class="flex flex-col gap-2">
 				<h2 class="text-2xl font-semibold tracking-tight text-brand-ink">
-					Deep-Dive Chess Analysis with Stockfish & AI Commentary
+					Chess Analysis with Stockfish & a Narrator
 				</h2>
 				<p class="text-xs font-mono text-brand-mute uppercase tracking-wider">
 					Optimize Your Strategy & Decode Your Position
@@ -62,52 +62,52 @@ import { STORIES } from '../data/stories';
 
 			<div class="text-brand-body text-sm leading-relaxed flex flex-col gap-4">
 				<p>
-					Welcome to the ultimate web platform for modern, interactive <strong>chess analysis</strong>. Whether you are an aspiring amateur building your baseline knowledge or a seasoned tournament competitor preparing opening preparation, improving at chess requires a deep understanding of your mistakes. Traditional chess engines provide raw mathematical evaluations (such as +1.5 or -2.4), but they fail to explain the <em>positional logic</em> behind their calculations. Our platform bridges this gap by combining a powerful client-side <strong>chess analysis engine</strong> with an intelligent, voice-synthesized AI Narrator. We provide a completely <strong>free chess analysis</strong> environment designed to help you decode the complexities of the board, analyze move quality, and accelerate your learning path.
+					ChessNarrate is a <strong>free chess analysis</strong> board with a narrator. A <strong>chess analysis engine</strong> gives you numbers, such as +1.5 or -2.4, but it doesn't say what they mean. Here, every move also gets a rating and a short comment in the voice you choose, and your browser can read it aloud. The comments are built in. If you add your own Gemini API key, Google's AI writes them instead.
 				</p>
 
 				<h3 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
-					The Power of Interactive Chess Analysis Boards
+					An Interactive Chess Analysis Board
 				</h3>
 				<p>
-					Using our responsive <strong>chess analysis board</strong>, you can explore lines, test hypothetical variations, and analyze recent online matches. With full support for <strong>pgn chess analysis</strong>, you can copy and paste complete game records directly into the tool. The engine will instantly parse the game history, populate the interactive board, build a momentum line chart, and step through every move with precise evaluations.
+					On the <strong>chess analysis board</strong>, you can step through a game, try other moves, and look at games you played elsewhere. For <strong>pgn chess analysis</strong>, paste the game record into the tool. The engine works through the moves, draws a line chart of the score, and rates each move.
 				</p>
 				<p>
-					This <strong>online chess analysis</strong> portal runs entirely in your local web browser. There is no software to download, no sign-ups required, and no hidden subscriptions. You get access to premium features of a professional-grade <strong>chess analysis free</strong> tool, leveraging Stockfish directly on your device. As you step through your games, the line chart visualizes the swing of evaluation, showing exactly where you held the upper hand and where the game slipped away.
+					This is <strong>online chess analysis</strong> with nothing to install, no sign-up and no subscription. Stockfish runs on your own device. As you step through a game, the line chart shows how the score moved, so you can see where you were ahead and where the game slipped away.
 				</p>
 
 				<h3 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
-					Play Chess Against Computer with Real-Time Stockfish Analysis
+					Play Chess Against the Computer
 				</h3>
 				<p>
-					Looking to test your skills in real time? Switch to our play mode and <strong>play chess against computer</strong> opponents. Backed by client-side <strong>stockfish analysis</strong>, you can configure the engine's skill level to match your expertise, ranging from Easy and Medium up to Hard and Master. 
+					Switch to play mode to <strong>play chess against computer</strong> opponents. Stockfish picks the moves, and you choose how strong it is: Easy, Medium, Hard or Master.
 				</p>
 				<p>
-					Playing against a computer is one of the most effective ways to build board vision and tactical discipline. Instead of silent calculation, our AI Narrator talks back to you after every turn. If you make a mistake, the narrator will point out what you missed, giving you immediate tactical feedback. If you deliver a brilliant checkmate threat, the narrator will mock the computer's impending doom. This feedback loop makes playing against the computer an engaging, educational experience.
+					The Narrator comments on the moves as you play. With <strong>stockfish analysis</strong> running alongside, a slip is labeled as a mistake or a blunder soon after you make it, while you still remember why you played it.
 				</p>
 
 				<h3 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
-					Learn Chess Openings and Build Positional Mastery
+					Learn Chess Openings
 				</h3>
 				<p>
-					Every great chess player starts by understanding the first phase of the game. Our analysis board recognizes standard opening theory and helps you <strong>learn chess openings</strong> by identifying them as they appear on the board (such as the Fried Liver Attack, Queen's Gambit, or Ruy Lopez). By studying opening theory with real-time engine evaluations, you can understand <em>why</em> certain moves are book recommendations and <em>how</em> minor deviations can compromise your pawn structure or king safety.
+					To <strong>learn chess openings</strong>, play the first moves on the board and watch how the score changes when you try something different. Common opening moves are marked as Book. ChessNarrate can't tell you the name of an opening yet.
 				</p>
 
 				<h3 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
 					Move Quality Classifications
 				</h3>
 				<p>
-					To help you categorize your play, our system uses a comprehensive classification system:
+					Each move gets a rating based on how much it changed the engine's score. These are some of them:
 				</p>
 				<ul class="list-disc list-inside flex flex-col gap-1.5 pl-2 text-xs font-mono text-brand-body">
-					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: Exceptional, unexpected moves that turn the game in your favor.</li>
-					<li><strong class="text-emerald-500">Best Move (!)</strong>: The top recommendation of the engine that maintains your advantage.</li>
-					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Solid alternatives that keep you in a highly favorable position.</li>
-					<li><strong class="text-emerald-600">Good Move (!)</strong>: Sound moves that maintain dynamic equality or a slight edge.</li>
-					<li><strong class="text-slate-400">Only Move (□)</strong>: The single legal or playable response to escape danger.</li>
-					<li><strong class="text-[#78909c]">Unclear (∞)</strong>: Complex positions where neither side has a decisive advantage.</li>
+					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: The engine's first choice, and the score jumps by at least 1.00 pawns (0.50 for a capture).</li>
+					<li><strong class="text-emerald-500">Best Move (!)</strong>: The engine's first choice, or a move that doesn't lower your score.</li>
+					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Not the first choice, but it costs you 0.15 pawns or less.</li>
+					<li><strong class="text-emerald-600">Good Move (!)</strong>: A small slip that costs you less than 0.50 pawns.</li>
+					<li><strong class="text-slate-400">Only Move (□)</strong>: The only legal move in the position.</li>
+					<li><strong class="text-[#78909c]">Unclear (∞)</strong>: The game is close to level and the move hardly changed the score.</li>
 				</ul>
 				<p class="mt-2 text-xs">
-					By reviewing your game statistics, you can pinpoint the frequency of your blunders (??), mistakes (?), and dubious moves (?!), giving you a clear roadmap of what tactical areas to study next. Start analyzing today!
+					The game review counts the blunders (??), mistakes (?) and dubious moves (?!) for each side, so you can see which moves to look at again.
 				</p>
 			</div>
 		</article>
@@ -132,7 +132,7 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						In chess analysis, the numbers represent the evaluation score, measured in centipawns (where 100 centipawns equal 1 pawn value). A positive score (e.g., +1.50) indicates an advantage for White, while a negative score (e.g., -2.30) indicates an advantage for Black. If the score reads mate threats (like M4), it means forced checkmate is available in 4 moves.
+						In chess analysis, the numbers represent the evaluation score, measured in pawns (1.00 is worth about one pawn). A positive score (e.g., +1.50) indicates an advantage for White, while a negative score (e.g., -2.30) indicates an advantage for Black. If the score reads mate threats (like M4), it means forced checkmate is available in 4 moves.
 					</div>
 				</details>
 
@@ -156,7 +156,7 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						In Chess.com analysis, the game rating (or accuracy percentage) is a score from 0 to 100 that measures how closely your moves matched the engine's top choices. It calculates this using a proprietary formula that correlates move quality classifications with expected performance. A higher rating indicates fewer blunders and a more accurate game.
+						On Chess.com, the game rating is an estimate of how strongly you played in that one game, shown as a rating number. It is separate from accuracy, which is a score up to 100 for how close your moves were to the engine's best moves.
 					</div>
 				</details>
 
@@ -168,19 +168,19 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						ChessNarrate runs the official Stockfish chess analysis engine directly in your browser, providing the same professional-grade evaluation accuracy as Chess.com or Lichess. The key difference is our AI Narrator, which translates those cold engine evaluation numbers into natural language critiques, helping you understand the strategic concepts behind the moves.
+						ChessNarrate is less accurate for now. It runs Stockfish 10, an older version of the engine, in your browser and gives each position only a quick look. Its scores and move ratings can differ from Chess.com or Lichess, sometimes by a lot, so use them as a guide. What ChessNarrate adds is a Narrator that comments on each move.
 					</div>
 				</details>
 
 				<details class="group border border-brand-hairline rounded-md bg-brand-canvas p-4 transition-all duration-300 hover:border-brand-hairline-strong shadow-lvl2 [&_summary::-webkit-details-marker]:hidden">
 					<summary class="flex justify-between items-center font-sans font-semibold text-sm text-brand-ink cursor-pointer list-none">
-						<span>Can I upload games from Chess.com or Lichess?</span>
+						<span>Can I analyze games from Chess.com or Lichess?</span>
 						<span class="transition-transform duration-300 group-open:rotate-180 text-brand-mute">
 							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						Yes! You can easily export any game from Chess.com or Lichess as a standard PGN (Portable Game Notation) file or copy its FEN (Forsyth-Edwards Notation) string. Paste the PGN or FEN text directly into our input box to run a complete analysis.
+						Yes, by copy and paste. Copy the game's PGN (Portable Game Notation) from Chess.com or Lichess and paste it into the PGN box to analyze the whole game. To look at a single position, paste its FEN (Forsyth-Edwards Notation) instead. Games that start from a custom position don't load from a PGN yet.
 					</div>
 				</details>
 
@@ -192,7 +192,7 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						In chess engine terms, a blunder is a severe error (typically dropping more than 2.00 pawns of value) that instantly loses material or allows checkmate. A mistake is a moderate error (losing between 0.80 and 2.00 pawns of value) that worsens your position and drops your advantage but doesn't immediately lose the game.
+						It depends on how much the move costs you. On ChessNarrate, a move that lowers your score by 2.00 pawns or more is a blunder, and one that lowers it by 0.80 to 2.00 pawns is a mistake. Other sites use their own limits.
 					</div>
 				</details>
 
@@ -204,19 +204,19 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						Yes! Our AI Narrator recognizes common chess openings (like the Ruy Lopez, Sicilian Defense, or Fried Liver Attack) and provides witty, natural language explanations. Instead of memorizing lines, you learn the core ideas behind opening setups and early development.
+						Not yet. ChessNarrate marks common opening moves as Book, but it doesn't recognize openings by name or explain the ideas behind them. You can still step through an opening and see how the engine scores each move.
 					</div>
 				</details>
 
 				<details class="group border border-brand-hairline rounded-md bg-brand-canvas p-4 transition-all duration-300 hover:border-brand-hairline-strong shadow-lvl2 [&_summary::-webkit-details-marker]:hidden">
 					<summary class="flex justify-between items-center font-sans font-semibold text-sm text-brand-ink cursor-pointer list-none">
-						<span>How private are my uploaded chess games?</span>
+						<span>How private are my chess games?</span>
 						<span class="transition-transform duration-300 group-open:rotate-180 text-brand-mute">
 							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						Your privacy is guaranteed. All chess evaluations are performed locally in your browser using client-side Web Workers, and your games are parsed in real time. We do not store, track, or save your chess games on any remote servers.
+						Your games are analyzed in your browser, and we never receive or store them. If you add your own Gemini API key, your moves are sent to Google to write the comments. The site also uses Google Analytics to count visits, but we don't send it your games.
 					</div>
 				</details>
 			</div>
@@ -233,7 +233,7 @@ import { STORIES } from '../data/stories';
 						"name": "What do the numbers mean in chess analysis?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>In chess analysis, the numbers represent the evaluation score, measured in centipawns (where 100 centipawns equal 1 pawn value). A positive score (e.g., +1.50) indicates an advantage for White, while a negative score (e.g., -2.30) indicates an advantage for Black. If the score reads mate threats (like M4), it means forced checkmate is available in 4 moves.</p>"
+							"text": "<p>In chess analysis, the numbers represent the evaluation score, measured in pawns (1.00 is worth about one pawn). A positive score (e.g., +1.50) indicates an advantage for White, while a negative score (e.g., -2.30) indicates an advantage for Black. If the score reads mate threats (like M4), it means forced checkmate is available in 4 moves.</p>"
 						}
 					},
 					{
@@ -249,7 +249,7 @@ import { STORIES } from '../data/stories';
 						"name": "What is game rating in Chess.com analysis?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>In Chess.com analysis, the game rating (or accuracy percentage) is a score from 0 to 100 that measures how closely your moves matched the engine's top choices. It calculates this using a proprietary formula that correlates move quality classifications with expected performance. A higher rating indicates fewer blunders and a more accurate game.</p>"
+							"text": "<p>On Chess.com, the game rating is an estimate of how strongly you played in that one game, shown as a rating number. It is separate from accuracy, which is a score up to 100 for how close your moves were to the engine's best moves.</p>"
 						}
 					},
 					{
@@ -257,15 +257,15 @@ import { STORIES } from '../data/stories';
 						"name": "How accurate is ChessNarrate compared to Chess.com or Lichess?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>ChessNarrate runs the official Stockfish chess analysis engine directly in your browser, providing the same professional-grade evaluation accuracy as Chess.com or Lichess. The key difference is our AI Narrator, which translates those cold engine evaluation numbers into natural language critiques, helping you understand the strategic concepts behind the moves.</p>"
+							"text": "<p>ChessNarrate is less accurate for now. It runs Stockfish 10, an older version of the engine, in your browser and gives each position only a quick look. Its scores and move ratings can differ from Chess.com or Lichess, sometimes by a lot, so use them as a guide. What ChessNarrate adds is a Narrator that comments on each move.</p>"
 						}
 					},
 					{
 						"@type": "Question",
-						"name": "Can I upload games from Chess.com or Lichess?",
+						"name": "Can I analyze games from Chess.com or Lichess?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>Yes! You can easily export any game from Chess.com or Lichess as a standard PGN (Portable Game Notation) file or copy its FEN (Forsyth-Edwards Notation) string. Paste the PGN or FEN text directly into our input box to run a complete analysis.</p>"
+							"text": "<p>Yes, by copy and paste. Copy the game's PGN (Portable Game Notation) from Chess.com or Lichess and paste it into the PGN box to analyze the whole game. To look at a single position, paste its FEN (Forsyth-Edwards Notation) instead. Games that start from a custom position don't load from a PGN yet.</p>"
 						}
 					},
 					{
@@ -273,7 +273,7 @@ import { STORIES } from '../data/stories';
 						"name": "What makes a chess move a blunder vs a mistake?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>In chess engine terms, a blunder is a severe error (typically dropping more than 2.00 pawns of value) that instantly loses material or allows checkmate. A mistake is a moderate error (losing between 0.80 and 2.00 pawns of value) that worsens your position and drops your advantage but doesn't immediately lose the game.</p>"
+							"text": "<p>It depends on how much the move costs you. On ChessNarrate, a move that lowers your score by 2.00 pawns or more is a blunder, and one that lowers it by 0.80 to 2.00 pawns is a mistake. Other sites use their own limits.</p>"
 						}
 					},
 					{
@@ -281,15 +281,15 @@ import { STORIES } from '../data/stories';
 						"name": "Can ChessNarrate explain openings in simple terms?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>Yes! Our AI Narrator recognizes common chess openings (like the Ruy Lopez, Sicilian Defense, or Fried Liver Attack) and provides witty, natural language explanations. Instead of memorizing lines, you learn the core ideas behind opening setups and early development.</p>"
+							"text": "<p>Not yet. ChessNarrate marks common opening moves as Book, but it doesn't recognize openings by name or explain the ideas behind them. You can still step through an opening and see how the engine scores each move.</p>"
 						}
 					},
 					{
 						"@type": "Question",
-						"name": "How private are my uploaded chess games?",
+						"name": "How private are my chess games?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>Your privacy is guaranteed. All chess evaluations are performed locally in your browser using client-side Web Workers, and your games are parsed in real time. We do not store, track, or save your chess games on any remote servers.</p>"
+							"text": "<p>Your games are analyzed in your browser, and we never receive or store them. If you add your own Gemini API key, your moves are sent to Google to write the comments. The site also uses Google Analytics to count visits, but we don't send it your games.</p>"
 						}
 					}
 				]
