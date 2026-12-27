@@ -1822,9 +1822,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   };
 
   return (
-    <div className="w-full flex flex-col gap-6">
+    <div className="w-full flex flex-col gap-6 max-sm:gap-2">
       {/* Mode Selection Tabs */}
-      <div className="flex gap-2 border-b border-brand-hairline pb-4 select-none">
+      <div className="flex gap-2 sm:border-b border-brand-hairline sm:pb-4 select-none">
         <button
           onClick={() => {
             setGameMode('analysis');
@@ -1854,9 +1854,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </button>
       </div>
 
-      {/* Game Analysis Progress Bar */}
+      {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
       {pgnEvalPercent < 100 && (
-        <div className="w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
+        <div className="max-sm:hidden w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
           <div className="flex justify-between items-center text-xs font-mono mb-2">
             <span className="text-brand-ink font-bold flex items-center gap-1.5">
               <svg className="animate-spin h-3.5 w-3.5 text-brand-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -1881,31 +1881,32 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div className="lg:col-span-7 flex flex-col items-center w-full min-w-0">
           
-          {/* Chessboard & Eval Bar Container */}
-          <div className="flex gap-2 sm:gap-4 items-stretch w-full max-w-[500px] h-auto">
+          {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
+          <div className="flex max-sm:flex-col sm:gap-4 items-stretch w-full max-w-[500px] h-auto max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
             
-            {/* Vertical Evaluation Bar: fixed colours, because white always means White in both themes */}
-            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-[#262626] border border-brand-hairline overflow-hidden select-none shadow-lvl1">
-              {/* White advantage fill (animating height from bottom via Framer Motion) */}
+            {/* Evaluation Bar: fixed colours, because white always means White in both themes */}
+            <div className="max-sm:h-3 sm:w-5 md:w-6 shrink-0 relative sm:rounded-md bg-[#262626] sm:border border-brand-hairline overflow-hidden select-none shadow-lvl1">
+              {/* White advantage fill: grows up from the bottom, or from the left on phones */}
               <motion.div 
-                className="absolute bottom-0 left-0 right-0 bg-[#f4f4f4]" 
-                animate={{ height: `${evalPercent}%` }}
+                className="absolute bottom-0 left-0 bg-[#f4f4f4] max-sm:h-full max-sm:w-(--white-share) sm:w-full sm:h-(--white-share)"
+                initial={false}
+                animate={{ '--white-share': `${evalPercent}%` } as any}
                 transition={{ type: 'spring', stiffness: 85, damping: 16 }}
               />
-              {/* Numeric Evaluation text overlay (vertical) */}
-              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
+              {/* Numeric Evaluation text overlay */}
+              <div className="absolute max-sm:left-2 max-sm:inset-y-0 max-sm:leading-3 sm:inset-x-0 sm:top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
                 {displayEval}
               </div>
               
-              {/* Soft division lines */}
-              <div className="absolute inset-x-0 top-1/2 h-[1px] bg-brand-hairline-strong/40 z-5" />
+              {/* Soft division line at the halfway mark */}
+              <div className="absolute max-sm:inset-y-0 max-sm:left-1/2 max-sm:w-px sm:inset-x-0 sm:top-1/2 sm:h-px bg-brand-hairline-strong/40 z-5" />
             </div>
    
             {/* Chessboard container */}
             <div 
-              className="flex-grow rounded-md overflow-hidden border border-brand-hairline bg-brand-canvas shadow-lvl2 p-2 flex items-center justify-center relative"
+              className="flex-grow sm:rounded-md overflow-hidden sm:border border-brand-hairline bg-brand-canvas shadow-lvl2 sm:p-2 flex items-center justify-center relative"
             >
-              <div className="w-full aspect-square max-h-[460px]">
+              <div className="w-full aspect-square sm:max-h-[460px]">
                 <Chessboard 
                   key={loadedFenStart + boardOrientation}
                   options={{
@@ -1956,12 +1957,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>
 
  
-        {/* Move Step Controls */}
-        <div className="flex items-center gap-1 sm:gap-2 mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline rounded-md p-1.5 sm:p-2 justify-center shadow-lvl2">
+        {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
+        <div className="flex items-center gap-1 sm:gap-2 sm:mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline sm:rounded-md sm:p-2 justify-center shadow-lvl2 max-sm:order-last max-sm:sticky max-sm:bottom-0 max-sm:z-30 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:border-x-0">
           <button
             onClick={() => jumpToMove(-1)}
             disabled={currentMoveIndex === -1}
-            className="p-1.5 sm:p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to starting position"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1972,7 +1973,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(currentMoveIndex - 1)}
             disabled={currentMoveIndex === -1}
-            className="p-1.5 sm:p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to previous move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1984,7 +1985,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {moves.length > 0 && (
             <button
               onClick={() => setIsPlaying(!isPlaying)}
-              className="px-2.5 sm:px-4 py-1.5 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden flex items-center gap-1.5"
+              className="max-sm:flex-1 max-sm:h-9 justify-center px-2.5 sm:px-4 py-1.5 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden flex items-center gap-1.5"
               aria-label={isPlaying ? "Pause autoplay" : "Play autoplay"}
             >
               {isPlaying ? (
@@ -2009,7 +2010,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {/* Flip Board Button */}
           <button
             onClick={() => setBoardOrientation(prev => prev === 'white' ? 'black' : 'white')}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             title="Flip Board"
             aria-label="Flip board orientation"
           >
@@ -2021,7 +2022,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(currentMoveIndex + 1)}
             disabled={moves.length === 0 || currentMoveIndex === moves.length - 1}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to next move"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2032,7 +2033,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <button
             onClick={() => jumpToMove(moves.length - 1)}
             disabled={moves.length === 0 || currentMoveIndex === moves.length - 1}
-            className="p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+            className="max-sm:flex-1 max-sm:h-11 flex items-center justify-center p-2 rounded-sm text-brand-ink hover:bg-brand-canvas-soft2 border border-transparent hover:border-brand-hairline disabled:opacity-30 disabled:hover:bg-transparent transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
             aria-label="Go to end of game"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
