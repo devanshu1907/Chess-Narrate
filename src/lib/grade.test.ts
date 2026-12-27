@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { gradeMove, isMoveBook, isWhiteToMove, winChance } from './grade';
+import { gradeMove, isWhiteToMove, winChance } from './grade';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 // Level 1 test position: Black to move at the very start of the game
 const BLACK_FIRST = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
 
 // Grade one move. Scores are centipawns from White's side, as the engine queue stores them.
-function grade(fen: string, san: string, before?: number, after?: number, best = '', isOnlyMove = false) {
+function grade(fen: string, san: string, before?: number, after?: number, best = '', isOnlyMove = false, bookMoves = 0) {
   const { from, to, san: played, after: fenAfter } = new Chess(fen).move(san);
   const evalCache: Record<string, number> = {};
   if (before !== undefined) evalCache[fen] = before;
@@ -17,6 +17,7 @@ function grade(fen: string, san: string, before?: number, after?: number, best =
     startFen: fen,
     evalCache,
     bestMovesCache: best ? { [fen]: best } : {},
+    bookMoves,
   });
 }
 
@@ -28,7 +29,7 @@ describe('the side that moved', () => {
 
   it('reads the same swing the other way round for White', () => {
     expect(isWhiteToMove(START)).toBe(true);
-    expect(grade(START, 'a3', 30, 800, 'a2a3')).toMatchObject({ quality: 'brilliant', change: 7.7 });
+    expect(grade(START, 'a3', 30, 800, 'a2a3')).toMatchObject({ quality: 'best', change: 7.7 });
     expect(grade(START, 'a3', 30, -740)).toMatchObject({ quality: 'blunder', change: -7.7 });
   });
 
@@ -49,7 +50,7 @@ describe('verdict cut-offs', () => {
   // The score at which White has this chance of winning (winChance, backwards)
   const scoreFor = (chance: number) => Math.log(chance / (100 - chance)) / 0.00368208;
 
-  // a3 is a quiet move, and 1. a3 is not on the book list
+  // a3 is a quiet move
   it.each([
     [15.01, 'blunder'],
     [14.99, 'mistake'],
@@ -86,7 +87,7 @@ describe('verdict cut-offs', () => {
 
   it('puts "only move" ahead of everything but book', () => {
     expect(grade(START, 'a3', 500, 0, '', true)?.quality).toBe('only_move');
-    expect(grade(START, 'e4', 20, 20, '', true)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, 20, '', true, 1)?.quality).toBe('book');
   });
 
   it('waits for both scores', () => {
@@ -102,20 +103,18 @@ describe('verdict cut-offs', () => {
 });
 
 describe('book moves', () => {
-  it('counts listed moves only in the first ten half-moves', () => {
-    const moves = Array.from({ length: 11 }, () => ({ san: 'Nf3' }));
-    expect(isMoveBook(9, moves)).toBe(true);
-    expect(isMoveBook(10, moves)).toBe(false);
-    expect(isMoveBook(0, [{ san: 'a3' }])).toBe(false);
+  it('are the ones inside the known opening', () => {
+    expect(grade(START, 'e4', 20, 20, 'e2e4', false, 1)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, 20, 'e2e4', false, 0)?.quality).toBe('best');
   });
 
-  it('still flags a listed move that loses 5 points or more', () => {
-    expect(grade(START, 'e4', 20, -20)?.quality).toBe('book');
-    expect(grade(START, 'e4', 20, -60)?.quality).toBe('dubious');
+  it('are still flagged if they lose 5 points or more', () => {
+    expect(grade(START, 'e4', 20, -20, '', false, 1)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, -60, '', false, 1)?.quality).toBe('dubious');
   });
 
-  it('needs no engine score', () => {
-    expect(grade(START, 'e4')).toMatchObject({ quality: 'book', change: 0 });
+  it('need no engine score', () => {
+    expect(grade(START, 'e4', undefined, undefined, '', false, 1)).toMatchObject({ quality: 'book', change: 0 });
   });
 });
 
@@ -145,5 +144,48 @@ describe('winning chances', () => {
       return ['dubious', 'mistake', 'blunder'].includes(verdict.quality) ? [`${m.san}: ${verdict.label}`] : [];
     });
     expect(flagged).toEqual(['Nxd5: Inaccuracy', 'Ne7: Mistake', 'Bg5: Blunder']);
+  });
+});
+
+describe('brilliant and only moves', () => {
+  // Black to move could take the knight on f7 for the pawn it won
+  const SAC = 'r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6';
+  const after = new Chess(SAC).move('Nxf7').after;
+
+  const verdict = (before: number, score: number, { best = 'g5f7', isSacrifice = true, gap = 0, bookMoves = 0 } = {}) =>
+    gradeMove(0, {
+      moves: [{ san: 'Nxf7', from: 'g5', to: 'f7', fen: after, isSacrifice }],
+      startFen: SAC,
+      evalCache: { [SAC]: before, [after]: score },
+      bestMovesCache: { [SAC]: best },
+      gapCache: { [SAC]: gap },
+      bookMoves,
+    })?.quality;
+
+  it('needs a real sacrifice', () => {
+    expect(verdict(90, 90)).toBe('brilliant');
+    expect(verdict(90, 90, { isSacrifice: false })).toBe('best');
+  });
+
+  it('needs the best move, or one that costs next to nothing', () => {
+    expect(verdict(90, 75, { best: 'd2d4' })).toBe('brilliant');
+    expect(verdict(90, 60, { best: 'd2d4' })).not.toBe('brilliant');
+    expect(verdict(90, -200)).toBe('blunder');
+  });
+
+  it('is not for games already won or lost', () => {
+    expect(verdict(900, 900)).toBe('best');
+    expect(verdict(-300, -300)).toBe('best');
+  });
+
+  it('shows even inside a known opening', () => {
+    expect(verdict(90, 90, { bookMoves: 1 })).toBe('brilliant');
+    expect(verdict(90, 90, { bookMoves: 1, isSacrifice: false })).toBe('book');
+  });
+
+  it('calls it the only move when the next best would be a blunder', () => {
+    expect(verdict(90, 90, { isSacrifice: false, gap: 15 })).toBe('only_move');
+    expect(verdict(90, 90, { isSacrifice: false, gap: 14 })).toBe('best');
+    expect(verdict(90, 90, { isSacrifice: false, gap: 15, best: 'd2d4' })).toBe('unclear');
   });
 });
