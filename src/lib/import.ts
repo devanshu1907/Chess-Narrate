@@ -17,7 +17,7 @@ export interface ImportedGame {
 export class ImportError extends Error {}
 
 const CHESSCOM = 'https://api.chess.com/pub/player/';
-const WANTED = 20;
+export const WANTED = 20;
 const MAX_MONTHS = 6; // a month can hold no standard games, so look a little further back, but not forever
 
 interface ChesscomPlayer {
