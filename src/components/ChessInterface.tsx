@@ -4,6 +4,7 @@ import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
+import { gameAccuracy } from '../lib/accuracy';
 import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, type MoveItem } from '../lib/moves';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
@@ -1122,44 +1123,6 @@ export default function ChessInterface() {
     return count;
   };
 
-  // Move Quality Weights for Accuracy Calculations
-  const QUALITY_WEIGHTS: Record<string, number> = {
-    brilliant: 100,
-    best: 100,
-    only_move: 100,
-    book: 100,
-    excellent: 95,
-    good: 80,
-    interesting: 75,
-    unclear: 70,
-    dubious: 50,
-    mistake: 30,
-    blunder: 0
-  };
-
-  // Calculate Accuracy percentage for White or Black
-  const calculateAccuracy = (color: 'white' | 'black') => {
-    let totalWeight = 0;
-    let count = 0;
-
-    moves.forEach((_, idx) => {
-      const isWhite = isWhiteMove(idx);
-      if ((color === 'white' && !isWhite) || (color === 'black' && isWhite)) return;
-
-      const qualityInfo = getMoveQualityInfo(idx);
-      const quality = qualityInfo ? qualityInfo.quality : 'good';
-      totalWeight += QUALITY_WEIGHTS[quality] !== undefined ? QUALITY_WEIGHTS[quality] : 80;
-      count++;
-    });
-
-    return count > 0 ? Math.round(totalWeight / count) : 100;
-  };
-
-  // Estimate Elo based on Accuracy
-  const estimateElo = (accuracy: number) => {
-    return Math.round(400 + Math.pow(accuracy / 100, 2) * 2100);
-  };
-
   // Find the turning point of the game (the error that gave up the most winning chances)
   const getTurningPoint = () => {
     let maxDrop = 0;
@@ -1182,10 +1145,8 @@ export default function ChessInterface() {
 
   // Offline local fallback report card summary builder
   const generateLocalReportCard = (
-    whiteAccuracy: number,
-    blackAccuracy: number,
-    whiteElo: number,
-    blackElo: number,
+    whiteAccuracy: string,
+    blackAccuracy: string,
     whiteStats: any,
     blackStats: any,
     personality: string
@@ -1202,13 +1163,13 @@ export default function ChessInterface() {
     let advice = '';
 
     if (personality === 'pirate') {
-      intro = `Ahoy! A fine battle on the high seas! White fought with an accuracy of ${whiteAccuracy}% (Estimated Rating: ${whiteElo}), while Black sailed with ${blackAccuracy}% (Estimated Rating: ${blackElo}).`;
+      intro = `Ahoy! A fine battle on the high seas! White fought with an accuracy of ${whiteAccuracy}, while Black sailed with ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` Shiver me timbers! ${turningText} This is where the crew walked the plank!`;
       }
       advice = ` Keep yer eyes on the horizon and guard yer treasure next time, ye scallywags!`;
     } else if (personality === 'sarcastic') {
-      intro = `Well, that was certainly a game of chess. White played with ${whiteAccuracy}% accuracy (Elo: ${whiteElo}), and Black managed ${blackAccuracy}% (Elo: ${blackElo}).`;
+      intro = `Well, that was certainly a game of chess. White played with ${whiteAccuracy} accuracy, and Black managed ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` ${turningText} Stockfish wept. A truly historic donation of material.`;
       } else {
@@ -1216,13 +1177,13 @@ export default function ChessInterface() {
       }
       advice = ` Perhaps both of you should practice against a brick wall. It might make fewer mistakes.`;
     } else if (personality === 'grandmaster') {
-      intro = `The match concluded with White showing an accuracy rating of ${whiteAccuracy}% (Est. Elo: ${whiteElo}), compared to Black's ${blackAccuracy}% (Est. Elo: ${blackElo}).`;
+      intro = `The match concluded with White showing an accuracy of ${whiteAccuracy}, compared to Black's ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` Positional balance collapsed under pressure. ${turningText} This tactical error determined the outcome.`;
       }
       advice = ` Refine your opening setups and focus on calculating forcing lines.`;
     } else {
-      intro = `What a fantastic game! White played with a wonderful ${whiteAccuracy}% accuracy (Estimated Elo: ${whiteElo}), and Black showed great effort at ${blackAccuracy}% (Estimated Elo: ${blackElo}).`;
+      intro = `What a fantastic game! White's accuracy was ${whiteAccuracy}, and Black's was ${blackAccuracy}.`;
       if (turningText) {
         comparison = ` ${turningText} Don't worry, mistakes are the best way to learn!`;
       }
@@ -1235,10 +1196,10 @@ export default function ChessInterface() {
   // Render the post-game review panel
   const renderGameReview = () => {
     const { whiteStats, blackStats } = calculateStats();
-    const whiteAccuracy = calculateAccuracy('white');
-    const blackAccuracy = calculateAccuracy('black');
-    const whiteElo = estimateElo(whiteAccuracy);
-    const blackElo = estimateElo(blackAccuracy);
+    const accuracy = gameAccuracy([loadedFenStart, ...moves.map(m => m.fen)], evalCache);
+    // A side that never moved has no accuracy
+    const whiteAccuracy = accuracy.white === null ? 'n/a' : `${accuracy.white}%`;
+    const blackAccuracy = accuracy.black === null ? 'n/a' : `${accuracy.black}%`;
 
     // Filter key moments (Brilliants, Blunders, Mistakes)
     const keyMoments: { idx: number; move: MoveItem; qualityInfo: any }[] = [];
@@ -1266,8 +1227,8 @@ export default function ChessInterface() {
           const prompt = `You are a professional, witty chess coach and analyst. Write a post-game "report card" summary for this chess match in the voice of a ${narratorPersonality} chess commentator.
 Here are the game details:
 Moves played: ${pgnString}
-White Accuracy: ${whiteAccuracy}% (Estimated Elo: ${whiteElo})
-Black Accuracy: ${blackAccuracy}% (Estimated Elo: ${blackElo})
+White Accuracy: ${whiteAccuracy}
+Black Accuracy: ${blackAccuracy}
 White Move Breakdown: Brilliants: ${whiteStats.brilliant}, Bests: ${whiteStats.best}, Excellents: ${whiteStats.excellent}, Goods: ${whiteStats.good}, Books: ${whiteStats.book}, Mistakes: ${whiteStats.mistake}, Blunders: ${whiteStats.blunder}
 Black Move Breakdown: Brilliants: ${blackStats.brilliant}, Bests: ${blackStats.best}, Excellents: ${blackStats.excellent}, Goods: ${blackStats.good}, Books: ${blackStats.book}, Mistakes: ${blackStats.mistake}, Blunders: ${blackStats.blunder}
 ${turningPointText}
@@ -1276,12 +1237,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           review = await askGemini(prompt, geminiApiKey, 1000);
         } else {
-          review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
+          review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
         }
         setGameReviewText(review);
       } catch (err: any) {
         console.error("Game Review API Error:", err);
-        const fallback = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
+        const fallback = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
         setGameReviewText(`[Gemini Error: ${err.message}]. Fallback:\n\n${fallback}`);
       } finally {
         setIsGeneratingReview(false);
@@ -1290,18 +1251,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
     return (
       <div className="flex flex-col gap-5 flex-grow animate-fadeIn">
-        {/* 1. Accuracy & Estimated Elo Panels */}
+        {/* 1. Accuracy Panels */}
         <div className="grid grid-cols-2 gap-4">
           <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
             <span className="text-[10px] font-mono uppercase text-brand-body">White Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{whiteAccuracy}%</span>
-            <span className="text-xs font-mono text-brand-mute">Est. Rating: {whiteElo}</span>
+            <span className="text-3xl font-sans font-semibold text-brand-ink">{whiteAccuracy}</span>
           </div>
 
           <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
             <span className="text-[10px] font-mono uppercase text-brand-body">Black Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{blackAccuracy}%</span>
-            <span className="text-xs font-mono text-brand-mute">Est. Rating: {blackElo}</span>
+            <span className="text-3xl font-sans font-semibold text-brand-ink">{blackAccuracy}</span>
           </div>
         </div>
 
@@ -1336,10 +1295,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               </p>
               <button
                 onClick={handleGenerateReview}
-                disabled={isGeneratingReview}
+                disabled={isGeneratingReview || toRefine.length > 0} // the accuracy can still move a lot until the deep pass ends
                 className="px-4 py-2 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer shadow-lvl2"
               >
-                {isGeneratingReview ? 'Analyzing Game Narrative...' : 'Generate Game Review'}
+                {isGeneratingReview ? 'Analyzing Game Narrative...' : toRefine.length > 0 ? 'Checking the scores...' : 'Generate Game Review'}
               </button>
             </div>
           )}
