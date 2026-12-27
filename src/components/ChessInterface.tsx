@@ -43,7 +43,7 @@ export const HEADLINE = 'Paste your chess game and get a comment on every move.'
 export default function ChessInterface() {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'chesscom' | 'pgn' | 'fen'>('chesscom');
+  const [activeTab, setActiveTab] = useState<'username' | 'pgn' | 'fen'>('username');
   const [inputText, setInputText] = useState('');
   const [error, setError] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -2274,21 +2274,21 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           ) : (
             <>
-              {/* Tabs for Chess.com/PGN/FEN */}
+              {/* Tabs for username/PGN/FEN */}
               <div className="flex flex-wrap gap-2 border-b border-brand-hairline pb-4 mb-4 pr-8 select-none">
                 <button
                   onClick={() => {
-                    setActiveTab('chesscom');
+                    setActiveTab('username');
                     setInputText('');
                     setError('');
                   }}
                   className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'chesscom'
+                    activeTab === 'username'
                       ? 'bg-brand-primary text-brand-on-primary shadow-xs'
                       : 'text-brand-body hover:bg-brand-canvas-soft2'
                   }`}
                 >
-                  Chess.com
+                  Username
                 </button>
                 <button
                   onClick={() => {
@@ -2321,9 +2321,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               </div>
      
               {/* Form Area */}
-              {activeTab === 'chesscom' && <GameImport inputId="chess-input" onPick={handlePickGame} />}
+              {activeTab === 'username' && <GameImport inputId="chess-input" onPick={handlePickGame} />}
               <div className="flex flex-col gap-3">
-                {activeTab !== 'chesscom' && <>
+                {activeTab !== 'username' && <>
                 <label htmlFor="chess-input" className="text-xs font-mono text-brand-body select-none">
                   Enter {activeTab === 'pgn' ? 'PGN string' : 'FEN string'}…
                 </label>
@@ -2358,7 +2358,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
      
                 {/* Buttons Row */}
                 <div className="flex flex-wrap gap-2 items-center mt-2">
-                  {activeTab !== 'chesscom' && <button
+                  {activeTab !== 'username' && <button
                     onClick={() => {
                       if (activeTab === 'pgn') handleLoadPgn(inputText);
                       else handleLoadFen(inputText);

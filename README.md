@@ -53,7 +53,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Boards and Pieces**: Three board colours and four piece sets, chosen in Settings and remembered in the browser.
 * **Playback Navigation**: Step-by-step navigation buttons (Jump to Start, Previous Move, Next Move, Jump to End).
 * **Autoplay**: Play through games automatically with a 3.5-second delay to give users time to read and listen to the AI commentary.
-* **Chess.com Import**: Type a username and tap one of the latest 20 games. It comes straight from Chess.com's public API, with no key or server.
+* **Chess.com and Lichess Import**: Pick the site, type a username and tap one of the latest 20 games. They come straight from the site's public API, with no key or server.
 * **PGN and FEN Loaders**: Panels to paste a PGN, including names, ratings, result, clock times and custom starting positions, or a FEN string.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.

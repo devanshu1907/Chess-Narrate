@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImportError, latestChesscomGames, type ImportedGame } from '../lib/import';
+import { ImportError, latestGames, SITES, type ImportedGame, type Site } from '../lib/import';
 
 interface Props {
   inputId: string;
@@ -9,8 +9,9 @@ interface Props {
 const OUTCOME_COLOR = { Won: 'text-emerald-600', Lost: 'text-brand-danger', Draw: 'text-brand-body' };
 const formatDate = (time: number) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-// Type a Chess.com username, get the latest games, tap one to open it
+// Pick a site, type a username, get the latest games, tap one to open it
 export default function GameImport({ inputId, onPick }: Props) {
+  const [site, setSite] = useState<Site>('chesscom');
   const [username, setUsername] = useState('');
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [pickedId, setPickedId] = useState('');
@@ -27,7 +28,7 @@ export default function GameImport({ inputId, onPick }: Props) {
     setGames([]);
     setPickedId('');
     try {
-      const found = await latestChesscomGames(username);
+      const found = await latestGames(site, username);
       if (id === searchRef.current) setGames(found);
     } catch (err) {
       if (id !== searchRef.current) return;
@@ -38,8 +39,36 @@ export default function GameImport({ inputId, onPick }: Props) {
     }
   };
 
+  // The games on screen belong to the other site, so they go, and so does a search still running there
+  const chooseSite = (next: Site) => {
+    if (next === site) return;
+    searchRef.current++;
+    setSite(next);
+    setGames([]);
+    setError('');
+    setIsLoading(false);
+  };
+
   return (
     <div className="flex flex-col gap-3">
+      <div role="group" aria-label="Where you play" className="flex gap-2">
+        {(Object.keys(SITES) as Site[]).map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={site === option}
+            onClick={() => chooseSite(option)}
+            className={`flex-1 min-h-10 px-3 rounded-sm text-sm border transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+              site === option
+                ? 'border-brand-accent bg-brand-accent/5 text-brand-accent font-semibold'
+                : 'border-brand-hairline text-brand-body hover:bg-brand-canvas-soft2'
+            }`}
+          >
+            {SITES[option]}
+          </button>
+        ))}
+      </div>
+
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -48,7 +77,7 @@ export default function GameImport({ inputId, onPick }: Props) {
         className="flex flex-col gap-3"
       >
         <label htmlFor={inputId} className="text-xs font-mono text-brand-body select-none">
-          Your Chess.com username
+          Your {SITES[site]} username
         </label>
         <div className="flex gap-2">
           {/* 16px text, or iPhones zoom the page in when the box is tapped */}
