@@ -4,6 +4,16 @@ declare module '*.bin' {
   export default file;
 }
 
+interface D1Statement {
+  bind(...values: unknown[]): D1Statement;
+  run(): Promise<unknown>;
+}
+
+interface D1Database {
+  prepare(sql: string): D1Statement;
+  batch(statements: D1Statement[]): Promise<{ results: unknown[] }[]>;
+}
+
 interface RewriterElement {
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;

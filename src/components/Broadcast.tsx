@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { BeatGame } from '../lib/beats';
 import { canRecord } from '../lib/clipVideo';
+import { forgetLines, hushLines, prepareLine, sayLine } from '../lib/cloudVoices';
 import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
@@ -13,7 +14,7 @@ import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { playSound, soundFor } from '../lib/sounds';
 import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
-import { hush, loadVoices, speak, unlockVoices, type Speaker } from '../lib/voices';
+import { hush as hushBrowser, loadVoices, speak, unlockVoices, type Speaker } from '../lib/voices';
 import { askLine, findStops, isRight, judgeAttempt, verdictLine, type Attempt } from '../lib/yourMove';
 import ClipMaker from './ClipMaker';
 import EndCard from './EndCard';
@@ -33,6 +34,11 @@ type Phase = 'playing' | 'paused' | 'yourMove' | 'judging' | 'missed' | 'done';
 
 const NOTHING_SAID = { caller: '', analyst: '' };
 const LAST_LOOK = 1200; // at the final position, before the end card
+
+const hush = () => {
+  hushLines();
+  hushBrowser();
+};
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -95,6 +101,11 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   // Says it aloud, or leaves it on screen for as long as it takes to read
   const talk = async (who: Speaker, text: string, run: number) => {
     setSaid((now) => (who === 'caller' ? { caller: text, analyst: '' } : { ...now, analyst: text }));
+    if (voicesOn.latest.current && (await sayLine(who, text))) {
+      if (run === runRef.current) setHasVoices(true);
+      return;
+    }
+    if (run !== runRef.current) return;
     if (voicesOn.latest.current) {
       const voices = await loadVoices();
       if (run !== runRef.current) return;
@@ -103,6 +114,17 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
       if (run !== runRef.current) return;
     }
     await wait(talkTime(text));
+  };
+
+  // The better voices take a moment to make, so ask for the next two big moments while the moves before them are played
+  const prepareFrom = (from: number) => {
+    if (!voicesOn.latest.current) return;
+    const next = show.steps.flatMap(({ moment }, i) => (moment && i >= from ? [{ i, moment }] : [])).slice(0, 2);
+    for (const { i, moment } of next) {
+      if (show.stops.includes(i) && !answeredRef.current.has(i)) prepareLine('caller', askLine(game, i));
+      prepareLine('caller', moment.caller);
+      prepareLine('analyst', moment.analyst);
+    }
   };
 
   // Runs until the end, the next stop, or until something else raises runRef.
@@ -117,6 +139,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
 
     for (let i = from; i < game.moves.length; i++) {
       nextRef.current = i;
+      prepareFrom(i);
       const { before, after, moment } = show.steps[i];
       // The pulse builds through the quiet moves, then drops to silence for the big one
       setTension(moment ? 0 : show.tension[i]);
@@ -244,6 +267,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
     return () => {
       runRef.current++;
       hush();
+      forgetLines();
       pulseRef.current?.stop();
       judgeRef.current?.stop();
       judgeRef.current = null;
