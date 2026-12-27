@@ -10,6 +10,10 @@ import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import { PgnError, readPgn, type GameDetails } from '../lib/pgn';
+import type { ImportedGame } from '../lib/import';
+import GameImport from './GameImport';
+import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
 import LookPicker from './LookPicker';
 import { useLook } from '../lib/look';
@@ -39,7 +43,7 @@ export const HEADLINE = 'Paste your chess game and get a comment on every move.'
 export default function ChessInterface() {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
+  const [activeTab, setActiveTab] = useState<'chesscom' | 'pgn' | 'fen'>('chesscom');
   const [inputText, setInputText] = useState('');
   const [error, setError] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -57,6 +61,7 @@ export default function ChessInterface() {
   const [positionFen, setPositionFen] = useState(SAMPLE_FEN);
   const [loadedFenStart, setLoadedFenStart] = useState(SAMPLE_FEN);
   const [moves, setMoves] = useState<MoveItem[]>([]);
+  const [loadedGame, setLoadedGame] = useState<{ details: GameDetails; moves: MoveItem[] } | null>(null); // who played, from the PGN
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   // Both remember their position, so they lapse by themselves as soon as the board shows another one
   const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
@@ -806,16 +811,9 @@ export default function ChessInterface() {
         return;
       }
 
-      const tempChess = new Chess();
-      tempChess.loadPgn(cleanPgn);
-      
-      const history = tempChess.history({ verbose: true });
-      const replayChess = new Chess();
-      const movesWithFen: MoveItem[] = [];
+      const { startFen, moves: loadedMoves, details } = readPgn(cleanPgn);
 
-      for (const m of history) movesWithFen.push(playMove(replayChess, m.san));
-
-      const key = gameKey(SAMPLE_FEN, movesWithFen);
+      const key = gameKey(startFen, loadedMoves);
       const saved = await loadAnalysis(key);
       if (loadId !== loadIdRef.current) return;
       unsavedGameRef.current = saved ? '' : key;
@@ -824,19 +822,20 @@ export default function ChessInterface() {
       cancelSearch();
       newGameRef.current = true;
 
-      setMoves(movesWithFen);
-      setLoadedFenStart(SAMPLE_FEN);
+      setMoves(loadedMoves);
+      setLoadedGame(details && { details, moves: loadedMoves });
+      setLoadedFenStart(startFen);
       
-      // Reset caches for the new game but preserve starting position
-      const positions = [SAMPLE_FEN, ...movesWithFen.map(m => m.fen)];
-      setEvalCache(saved?.evalCache ?? { [SAMPLE_FEN]: START_SCORE });
+      // Reset caches for the new game but keep the score of the usual starting position
+      const positions = [startFen, ...loadedMoves.map(m => m.fen)];
+      setEvalCache(saved?.evalCache ?? (startFen === SAMPLE_FEN ? { [SAMPLE_FEN]: START_SCORE } : {}));
       setBestMovesCache(saved?.bestMovesCache ?? {});
       setGapCache(saved?.gapCache ?? {});
       setDepthCache(saved ? Object.fromEntries(positions.map(fen => [fen, DEEP_DEPTH])) : {});
       setEvalQueue(saved ? [] : positions);
 
       setCurrentMoveIndex(-1);
-      setPositionFen(SAMPLE_FEN);
+      setPositionFen(startFen);
 
       // Reset narration tracking
       lastNarratedFenRef.current = null;
@@ -844,8 +843,17 @@ export default function ChessInterface() {
       setGameReviewText('');
       setIsGeneratingReview(false);
     } catch (err: any) {
-      setError('Invalid PGN format. Please verify the move syntax.');
+      setError(err instanceof PgnError ? err.message : 'Invalid PGN format. Please verify the move syntax.');
     }
+  };
+
+  // Open a game from the username list, seen from that player's side
+  const handlePickGame = (game: ImportedGame) => {
+    setBoardOrientation(game.userColor);
+    handleLoadPgn(game.pgn);
+    // On phones the list is far below the board
+    const board = document.getElementById('board');
+    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
   };
 
   // Load FEN
@@ -868,6 +876,7 @@ export default function ChessInterface() {
       newGameRef.current = true;
 
       setMoves([]);
+      setLoadedGame(null);
       setLoadedFenStart(cleanFen);
       setEvalCache({});
       setBestMovesCache({});
@@ -904,6 +913,7 @@ export default function ChessInterface() {
     setBoardOrientation(chosenColor);
     
     setMoves([]);
+    setLoadedGame(null);
     const startFen = loadedFenStart || SAMPLE_FEN;
     setLoadedFenStart(startFen);
     
@@ -1777,6 +1787,24 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // Name, rating, score and clock for one side. The score only shows while the moves are still the ones that were played.
+  const renderPlayer = (color: 'white' | 'black') => {
+    if (!loadedGame) return null;
+    const { details, moves: playedMoves } = loadedGame;
+    const [whiteScore, blackScore] = details.result?.replaceAll('1/2', '½').split('-') ?? [];
+
+    let last = currentMoveIndex;
+    while (last >= 0 && isWhiteMove(last) !== (color === 'white')) last--;
+    return (
+      <PlayerBar
+        color={color}
+        player={details[color]}
+        score={moves === playedMoves ? (color === 'white' ? whiteScore : blackScore) : undefined}
+        clock={last >= 0 ? moves[last].clock : details.startClock}
+      />
+    );
+  };
+
   // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
   const isStartScreen = !hasStarted && moves.length === 0;
 
@@ -1845,8 +1873,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       }`}>
         
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
-        <div className="lg:col-span-7 flex flex-col items-center w-full min-w-0">
+        <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
+          {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
+
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
           <div className="flex max-sm:flex-col sm:gap-4 items-stretch w-full max-w-[500px] h-auto max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
             
@@ -1933,6 +1963,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           </div>
 
+          {renderPlayer(boardOrientation)}
  
         {!isStartScreen && <>
         {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
@@ -2243,8 +2274,22 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           ) : (
             <>
-              {/* Tabs for PGN/FEN */}
-              <div className="flex gap-2 border-b border-brand-hairline pb-4 mb-4 select-none">
+              {/* Tabs for Chess.com/PGN/FEN */}
+              <div className="flex flex-wrap gap-2 border-b border-brand-hairline pb-4 mb-4 pr-8 select-none">
+                <button
+                  onClick={() => {
+                    setActiveTab('chesscom');
+                    setInputText('');
+                    setError('');
+                  }}
+                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
+                    activeTab === 'chesscom'
+                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
+                      : 'text-brand-body hover:bg-brand-canvas-soft2'
+                  }`}
+                >
+                  Chess.com
+                </button>
                 <button
                   onClick={() => {
                     setActiveTab('pgn');
@@ -2257,7 +2302,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                       : 'text-brand-body hover:bg-brand-canvas-soft2'
                   }`}
                 >
-                  PGN Game
+                  PGN
                 </button>
                 <button
                   onClick={() => {
@@ -2271,12 +2316,14 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                       : 'text-brand-body hover:bg-brand-canvas-soft2'
                   }`}
                 >
-                  FEN Position
+                  FEN
                 </button>
               </div>
      
               {/* Form Area */}
+              {activeTab === 'chesscom' && <GameImport inputId="chess-input" onPick={handlePickGame} />}
               <div className="flex flex-col gap-3">
+                {activeTab !== 'chesscom' && <>
                 <label htmlFor="chess-input" className="text-xs font-mono text-brand-body select-none">
                   Enter {activeTab === 'pgn' ? 'PGN string' : 'FEN string'}…
                 </label>
@@ -2294,6 +2341,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                   spellCheck={false}
                   autoComplete="off"
                 />
+                </>}
      
                 {/* Inline Error Alert */}
                 {error && (
@@ -2310,7 +2358,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
      
                 {/* Buttons Row */}
                 <div className="flex flex-wrap gap-2 items-center mt-2">
-                  <button
+                  {activeTab !== 'chesscom' && <button
                     onClick={() => {
                       if (activeTab === 'pgn') handleLoadPgn(inputText);
                       else handleLoadFen(inputText);
@@ -2318,12 +2366,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     className="px-6 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
                   >
                     Load {activeTab === 'pgn' ? 'PGN' : 'FEN'}
-                  </button>
+                  </button>}
      
                   <button
                     onClick={() => {
-                      if (activeTab === 'pgn') {
-                        setInputText(SAMPLE_PGN);
+                      if (activeTab !== 'fen') {
+                        if (activeTab === 'pgn') setInputText(SAMPLE_PGN);
                         handleLoadPgn(SAMPLE_PGN);
                       } else {
                         setInputText(SAMPLE_FEN);
