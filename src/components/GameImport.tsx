@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { readInput } from '../lib/input';
+import { unpackGame } from '../lib/share';
+import type { PgnGame } from '../lib/pgn';
 import { ImportError, latestGames, lichessGamePgn, SITES, type ImportedGame, type Site } from '../lib/import';
 
 interface Props {
@@ -7,13 +9,14 @@ interface Props {
   samplePgn: string;
   onPgn: (pgn: string, color?: 'white' | 'black') => Promise<string>; // returns what went wrong, or nothing
   onFen: (fen: string) => void;
+  onShared: (game: PgnGame) => void;
 }
 
 const OUTCOME_COLOR = { Won: 'text-emerald-600', Lost: 'text-brand-danger', Draw: 'text-brand-body' };
 const formatDate = (time: number) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 // One box for a username, a game, a position or a Lichess link. A username lists the latest games to pick from.
-export default function GameImport({ inputId, samplePgn, onPgn, onFen }: Props) {
+export default function GameImport({ inputId, samplePgn, onPgn, onFen, onShared }: Props) {
   const [site, setSite] = useState<Site>('chesscom');
   const [text, setText] = useState('');
   const [games, setGames] = useState<ImportedGame[]>([]);
@@ -37,6 +40,14 @@ export default function GameImport({ inputId, samplePgn, onPgn, onFen }: Props) 
         setError(input.message);
       } else if (input.kind === 'fen') {
         onFen(input.fen);
+      } else if (input.kind === 'shared') {
+        let game: PgnGame;
+        try {
+          game = unpackGame(input.search);
+        } catch {
+          throw new ImportError('This link is broken. Ask for it again.');
+        }
+        onShared(game);
       } else if (input.kind === 'pgn') {
         const wrong = await onPgn(input.pgn);
         if (isCurrent()) setError(wrong);
