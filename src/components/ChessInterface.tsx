@@ -7,7 +7,7 @@ import { useBoardKeys } from '../lib/keys';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
-import { gradeMove, isWhiteToMove, winChance } from '../lib/grade';
+import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import PromotionPicker from './PromotionPicker';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
@@ -1048,8 +1048,9 @@ export default function ChessInterface() {
   };
 
   // The rules live in src/lib/grade.ts
-  const getMoveQualityInfo = (index: number) =>
-    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves });
+  const gradedGame = { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves };
+  const getMoveQualityInfo = (index: number) => gradeMove(index, gradedGame);
+  const better = betterMove(currentMoveIndex, gradedGame);
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1899,6 +1900,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     boardOrientation: boardOrientation,
                     squareRenderer: CustomSquareRenderer,
                     squareStyles: getCustomSquareStyles(),
+                    arrows: better ? [{ startSquare: better.from, endSquare: better.to, color: '#16a34a' }] : [],
                     darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
                     lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
                     allowDragging: canMove

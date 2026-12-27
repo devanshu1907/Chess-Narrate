@@ -168,3 +168,16 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
 
   return { quality, label, colorClass, badgeColor, icon, change: change / 100, lost };
 }
+
+// The move to draw as an arrow after an error, or null if the move cost too little or was the engine's own choice.
+// A wrong promotion gets none either: the arrow would only repeat the move that was played.
+export function betterMove(index: number, game: GradedGame) {
+  const graded = gradeMove(index, game);
+  if (!graded || graded.lost < INACCURACY) return null;
+  const best = game.bestMovesCache[index === 0 ? game.startFen : game.moves[index - 1].fen];
+  if (!best) return null;
+  const from = best.slice(0, 2);
+  const to = best.slice(2, 4);
+  const { from: playedFrom, to: playedTo } = game.moves[index];
+  return from === playedFrom && to === playedTo ? null : { from, to };
+}
