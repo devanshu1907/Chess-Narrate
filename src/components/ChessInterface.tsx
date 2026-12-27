@@ -343,6 +343,21 @@ export default function ChessInterface() {
     }
   };
 
+  // Who played a move, and its number, come from the position before it: a game can start with
+  // Black to move, or at any move number, so counting moves from the start gets both wrong.
+  const fenBefore = (index: number) => (index <= 0 ? loadedFenStart : moves[index - 1].fen);
+  const isWhiteMove = (index: number) => fenBefore(index).split(' ')[1] !== 'b';
+  const getMoveNumber = (index: number) => parseInt(fenBefore(index).split(' ')[5]) || 1;
+
+  // "12.Nf3" for White, "12...Nf6" for Black
+  const getMoveLabel = (index: number) => `${getMoveNumber(index)}${isWhiteMove(index) ? '.' : '...'}${moves[index].san}`;
+
+  // The moves as text, like "1. e4 e5 2. Nf3"
+  const getMovesText = () => moves.map((m, i) => {
+    if (isWhiteMove(i)) return `${getMoveNumber(i)}. ${m.san}`;
+    return i === 0 ? `${getMoveNumber(i)}... ${m.san}` : m.san;
+  }).join(' ');
+
   // Helper to check if it is the player's turn
   const getIsPlayersTurn = () => {
     if (gameMode !== 'play') return true;
@@ -754,7 +769,7 @@ export default function ChessInterface() {
     lastNarratedFenRef.current = activeFen;
     lastSettingsRef.current = { personality: narratorPersonality, useGemini };
 
-    const isWhite = currentMoveIndex % 2 === 0;
+    const isWhite = isWhiteMove(currentMoveIndex);
     const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
     const isBook = isMoveBook(currentMoveIndex, moves);
     const prevFen = currentMoveIndex === 0 ? loadedFenStart : moves[currentMoveIndex - 1]?.fen;
@@ -1058,7 +1073,7 @@ export default function ChessInterface() {
     
     if (score_curr === undefined || score_prev === undefined) return null;
     
-    const isWhite = index % 2 === 0;
+    const isWhite = isWhiteMove(index);
     const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
     
     const bestMove = bestMovesCache[fen_prev];
@@ -1147,7 +1162,7 @@ export default function ChessInterface() {
     const blackStats = { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, interesting: 0, dubious: 0, mistake: 0, blunder: 0, only_move: 0, unclear: 0 };
     
     moves.forEach((move, idx) => {
-      const isWhite = idx % 2 === 0;
+      const isWhite = isWhiteMove(idx);
       const stats = isWhite ? whiteStats : blackStats;
       
       if (isMoveBook(idx, moves)) {
@@ -1212,7 +1227,7 @@ export default function ChessInterface() {
     let count = 0;
 
     moves.forEach((_, idx) => {
-      const isWhite = idx % 2 === 0;
+      const isWhite = isWhiteMove(idx);
       if ((color === 'white' && !isWhite) || (color === 'black' && isWhite)) return;
 
       const qualityInfo = getMoveQualityInfo(idx);
@@ -1245,7 +1260,7 @@ export default function ChessInterface() {
         if (drop > maxDrop) {
           maxDrop = drop;
           turningMoveIdx = idx;
-          turningPlayer = idx % 2 === 0 ? 'White' : 'Black';
+          turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
         }
       }
     });
@@ -1266,9 +1281,7 @@ export default function ChessInterface() {
     const turningPoint = getTurningPoint();
     let turningText = '';
     if (turningPoint.idx !== -1) {
-      const moveNum = Math.floor(turningPoint.idx / 2) + 1;
-      const isWhite = turningPoint.idx % 2 === 0;
-      const moveStr = `${moveNum}.${isWhite ? '' : '..'}${moves[turningPoint.idx].san}`;
+      const moveStr = getMoveLabel(turningPoint.idx);
       turningText = `The critical turning point was on move ${moveStr}, where ${turningPoint.player} dropped ${turningPoint.drop.toFixed(2)} pawns.`;
     }
 
@@ -1316,11 +1329,11 @@ export default function ChessInterface() {
     const blackElo = estimateElo(blackAccuracy);
 
     // Filter key moments (Brilliants, Blunders, Mistakes)
-    const keyMoments: { idx: number; move: MoveItem; qualityInfo: any; isWhite: boolean }[] = [];
+    const keyMoments: { idx: number; move: MoveItem; qualityInfo: any }[] = [];
     moves.forEach((move, idx) => {
       const qualityInfo = getMoveQualityInfo(idx);
       if (qualityInfo && (qualityInfo.quality === 'brilliant' || qualityInfo.quality === 'blunder' || qualityInfo.quality === 'mistake')) {
-        keyMoments.push({ idx, move, qualityInfo, isWhite: idx % 2 === 0 });
+        keyMoments.push({ idx, move, qualityInfo });
       }
     });
 
@@ -1332,13 +1345,11 @@ export default function ChessInterface() {
           const turningPoint = getTurningPoint();
           let turningPointText = '';
           if (turningPoint.idx !== -1) {
-            const moveNum = Math.floor(turningPoint.idx / 2) + 1;
-            const isWhite = turningPoint.idx % 2 === 0;
-            const moveStr = `${moveNum}.${isWhite ? '' : '..'}${moves[turningPoint.idx].san}`;
+            const moveStr = getMoveLabel(turningPoint.idx);
             turningPointText = `The critical turning point occurred on move ${moveStr} when ${turningPoint.player} made a mistake/blunder that dropped the evaluation by ${turningPoint.drop.toFixed(2)} pawns.`;
           }
 
-          const pgnString = moves.map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ''}${m.san}`).join(' ');
+          const pgnString = getMovesText();
 
           const prompt = `You are a professional, witty chess coach and analyst. Write a post-game "report card" summary for this chess match in the voice of a ${narratorPersonality} chess commentator.
 Here are the game details:
@@ -1453,8 +1464,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </h3>
           {keyMoments.length > 0 ? (
             <div className="flex flex-wrap gap-2 max-h-[160px] overflow-y-auto pr-1">
-              {keyMoments.map(({ idx, move, qualityInfo, isWhite }) => {
-                const moveNum = Math.floor(idx / 2) + 1;
+              {keyMoments.map(({ idx, move, qualityInfo }) => {
                 const isSelected = idx === currentMoveIndex;
                 return (
                   <button
@@ -1471,7 +1481,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                   >
                     <span>{qualityInfo.icon}</span>
                     <span className="font-semibold text-brand-ink">
-                      {moveNum}{isWhite ? '.' : '..'}{move.san}
+                      {getMoveLabel(idx)}
                     </span>
                     <span className={`text-[10px] lowercase ${qualityInfo.colorClass}`}>
                       ({qualityInfo.label})
@@ -1493,7 +1503,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Helper to copy FEN or PGN to clipboard
   const handleCopyText = (type: 'fen' | 'pgn') => {
     const textToCopy = type === 'fen' ? positionFen : (
-      moves.map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ''}${m.san}`).join(' ')
+      getMovesText()
     );
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy);
@@ -1640,7 +1650,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     />
                   )}
                   <title>
-                    {pt.index === -1 ? 'Start' : `Move ${Math.floor(pt.index / 2) + 1} ${pt.index % 2 === 0 ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
+                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
                   </title>
                 </g>
               );
@@ -1699,9 +1709,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Format move list in rows of 2 (White, Black) with badges
   const renderMoveList = () => {
     const rows = [];
-    for (let i = 0; i < moves.length; i += 2) {
-      const moveNum = Math.floor(i / 2) + 1;
-      const whiteMove = moves[i];
+    // If Black moves first, the first row has no White move
+    for (let i = isWhiteMove(0) ? 0 : -1; i < moves.length; i += 2) {
+      const moveNum = getMoveNumber(Math.max(i, 0));
+      const whiteMove = i >= 0 ? moves[i] : null;
       const blackMove = moves[i + 1];
 
       const whiteQuality = getMoveQualityInfo(i);
@@ -1711,23 +1722,27 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <div key={moveNum} className="grid grid-cols-12 gap-2 py-1.5 px-3 border-b border-brand-hairline hover:bg-brand-canvas-soft2/50 text-sm font-mono items-center">
           <span className="col-span-2 text-brand-body text-xs">{moveNum}.</span>
           
-          <button
-            onClick={() => jumpToMove(i)}
-            className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
-              currentMoveIndex === i 
-                ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
-                : 'text-brand-ink hover:bg-brand-canvas-soft2'
-            }`}
-            aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
-          >
-            <span>{whiteMove.san}</span>
-            {whiteQuality && (
-              <span 
-                className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
-                title={whiteQuality.label}
-              />
-            )}
-          </button>
+          {whiteMove ? (
+            <button
+              onClick={() => jumpToMove(i)}
+              className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
+                currentMoveIndex === i 
+                  ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
+                  : 'text-brand-ink hover:bg-brand-canvas-soft2'
+              }`}
+              aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
+            >
+              <span>{whiteMove.san}</span>
+              {whiteQuality && (
+                <span 
+                  className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
+                  title={whiteQuality.label}
+                />
+              )}
+            </button>
+          ) : (
+            <span className="col-span-5 px-2 text-brand-mute">...</span>
+          )}
 
           {blackMove ? (
             <button
@@ -2066,7 +2081,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                       <span className="text-xs font-mono uppercase tracking-wider text-brand-mute">Game Over</span>
                       <h3 className="text-xl font-sans font-bold tracking-tight text-brand-ink">
                         {gameStatus === 'checkmate' && (
-                          (moves.length % 2 === 1) 
+                          isWhiteMove(moves.length - 1)
                             ? (actualPlayerColor === 'white' ? 'Victory! You Won' : 'Defeat! AI Won')
                             : (actualPlayerColor === 'black' ? 'Victory! You Won' : 'Defeat! AI Won')
                         )}
