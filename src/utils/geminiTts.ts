@@ -1,51 +1,5 @@
 // src/utils/geminiTts.ts
 
-function addWavHeader(pcmBytes: Uint8Array, sampleRate: number): ArrayBuffer {
-  const buffer = new ArrayBuffer(44 + pcmBytes.byteLength);
-  const view = new DataView(buffer);
-  
-  // Write "RIFF" chunk descriptor
-  writeString(view, 0, 'RIFF');
-  // Write chunk size: 36 + data size
-  view.setUint32(4, 36 + pcmBytes.byteLength, true);
-  // Write format: "WAVE"
-  writeString(view, 8, 'WAVE');
-  
-  // Write "fmt " sub-chunk
-  writeString(view, 12, 'fmt ');
-  // Write sub-chunk size (16 for PCM)
-  view.setUint32(16, 16, true);
-  // Write audio format (1 for uncompressed PCM)
-  view.setUint16(20, 1, true);
-  // Write number of channels (1 for Mono)
-  view.setUint16(22, 1, true);
-  // Write sample rate
-  view.setUint32(24, sampleRate, true);
-  // Write byte rate: sampleRate * channels * bytesPerSample = sampleRate * 1 * 2 = sampleRate * 2
-  view.setUint32(28, sampleRate * 2, true);
-  // Write block align: channels * bytesPerSample = 1 * 2 = 2
-  view.setUint16(32, 2, true);
-  // Write bits per sample: 16
-  view.setUint16(34, 16, true);
-  
-  // Write "data" sub-chunk
-  writeString(view, 36, 'data');
-  // Write data sub-chunk size
-  view.setUint32(40, pcmBytes.byteLength, true);
-  
-  // Copy PCM bytes into the buffer after the 44-byte header
-  const outArray = new Uint8Array(buffer, 44);
-  outArray.set(pcmBytes);
-  
-  return buffer;
-}
-
-function writeString(view: DataView, offset: number, str: string) {
-  for (let i = 0; i < str.length; i++) {
-    view.setUint8(offset + i, str.charCodeAt(i));
-  }
-}
-
 let activeAudio: HTMLAudioElement | null = null;
 
 /**
@@ -64,7 +18,7 @@ export function stopGeminiAudio() {
 }
 
 /**
- * Synthesizes text to speech using Google Gemini 3.1 Flash TTS API
+ * Synthesizes text to speech using Google's Gemini 3.8 Flash-Lite TTS model
  * and plays it in the browser.
  */
 export function speakTextWithGemini(
@@ -98,26 +52,24 @@ export function speakTextWithGemini(
       const voiceName = voiceMap[personality] || 'Puck';
       
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent?key=${apiKey}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent',
         {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim() // in a header, so the key stays out of the address
           },
           body: JSON.stringify({
             contents: [
               {
+                role: 'user',
                 parts: [{ text: cleanText }]
               }
             ],
             generationConfig: {
               responseModalities: ["AUDIO"],
               speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: voiceName
-                  }
-                }
+                voiceConfig: { voice: voiceName }
               }
             }
           })
@@ -138,14 +90,13 @@ export function speakTextWithGemini(
       // Decode Base64 string to raw binary bytes
       const binaryString = atob(base64Data);
       const len = binaryString.length;
-      const pcmBytes = new Uint8Array(len);
+      const wavBytes = new Uint8Array(len);
       for (let i = 0; i < len; i++) {
-        pcmBytes[i] = binaryString.charCodeAt(i);
+        wavBytes[i] = binaryString.charCodeAt(i);
       }
       
-      // Compile raw PCM bytes into a playable WAV file (24kHz Mono 16-bit)
-      const wavBuffer = addWavHeader(pcmBytes, 24000);
-      const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+      // This model sends a complete WAV file, so it can be played as it is
+      const wavBlob = new Blob([wavBytes], { type: 'audio/wav' });
       const wavUrl = URL.createObjectURL(wavBlob);
       
       const audio = new Audio(wavUrl);
