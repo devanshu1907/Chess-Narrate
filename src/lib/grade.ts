@@ -22,6 +22,18 @@ export interface GradedGame {
 // Read the side from the position, not the move count: a game can start with Black to move.
 export const isWhiteToMove = (fen: string) => fen.split(' ')[1] !== 'b';
 
+// Lichess's published formula: a score in centipawns becomes a 0-100 chance that White wins.
+// A pawn matters a lot in a level game and hardly at all in a won one.
+export const winChance = (centipawns: number) =>
+  50 + 50 * (2 / (1 + Math.exp(-0.00368208 * centipawns)) - 1);
+
+// Points of winning chance a move has to lose to earn each verdict (the first three are Lichess's)
+const BLUNDER = 15;
+const MISTAKE = 10;
+const INACCURACY = 5;
+const SPECULATIVE = 3;
+const TINY = 1.5;
+
 // Openings are a fixed list of common moves for now, counted only in the first ten half-moves
 export function isMoveBook(index: number, moves: { san: string }[]) {
   if (index < 0 || index >= moves.length) return false;
@@ -44,27 +56,35 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
   const fen_curr = move.fen;
   const fen_prev = index === 0 ? startFen : moves[index - 1].fen;
 
-  if (isMoveBook(index, moves)) {
+  const score_curr = evalCache[fen_curr];
+  const score_prev = evalCache[fen_prev];
+  const scored = score_curr !== undefined && score_prev !== undefined;
+
+  const isWhite = isWhiteToMove(fen_prev);
+  const change = !scored ? 0 : isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
+  // Points of winning chance the mover gave up; negative when their chances went up
+  const lost = !scored ? 0 : (isWhite ? 1 : -1) * (winChance(score_prev) - winChance(score_curr));
+
+  const bestMove = bestMovesCache[fen_prev];
+  const isBestMove = bestMove === (move.from + move.to);
+  // Even the engine's first choice can be an error: a quick search may only see the problem a move later
+  const isError = lost >= INACCURACY;
+
+  // A common opening move can still be a bad one, so a costly one gets its real verdict
+  if (isMoveBook(index, moves) && !isError) {
     return {
       quality: 'book' as const,
       label: 'Book Move',
       colorClass: 'text-[#8b5a2b] font-semibold',
       badgeColor: 'bg-[#8b5a2b]',
       icon: '📖',
-      change: 0
+      change: 0,
+      lost: 0
     };
   }
 
-  const score_curr = evalCache[fen_curr];
-  const score_prev = evalCache[fen_prev];
+  if (!scored) return null;
 
-  if (score_curr === undefined || score_prev === undefined) return null;
-
-  const isWhite = isWhiteToMove(fen_prev);
-  const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
-
-  const bestMove = bestMovesCache[fen_prev];
-  const isBestMove = bestMove === (move.from + move.to);
   const isCapture = move.san.includes('x');
   const isCheck = move.san.includes('+') || move.san.includes('#');
 
@@ -87,52 +107,51 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
     colorClass = 'text-[#26c6da] font-extrabold';
     badgeColor = 'bg-[#26c6da]';
     icon = '!!';
-  } else if (change <= -200) {
+  } else if (isError && lost >= BLUNDER) {
     quality = 'blunder';
     label = 'Blunder';
     colorClass = 'text-red-500 font-semibold';
     badgeColor = 'bg-red-500';
     icon = '??';
-  } else if (change <= -80) {
+  } else if (isError && lost >= MISTAKE) {
     quality = 'mistake';
     label = 'Mistake';
     colorClass = 'text-amber-500 font-semibold';
     badgeColor = 'bg-amber-500';
     icon = '?';
-  } else if (change <= -50) {
-    // Dubious: drop of 50-80 centipawns
+  } else if (isError) {
     quality = 'dubious';
-    label = 'Dubious';
+    label = 'Inaccuracy';
     colorClass = 'text-[#ab47bc] font-semibold';
     badgeColor = 'bg-[#ab47bc]';
     icon = '?!';
-  } else if (!isBestMove && (isCheck || isCapture) && change <= -35) {
+  } else if (!isBestMove && (isCheck || isCapture) && lost >= SPECULATIVE) {
     // Interesting: speculative move (check or capture) with some drop but complex
     quality = 'interesting';
     label = 'Interesting';
     colorClass = 'text-[#ec407a] font-semibold';
     badgeColor = 'bg-[#ec407a]';
     icon = '!?';
-  } else if (Math.abs(score_curr) <= 100 && !isBestMove && change >= -15 && change <= 15) {
+  } else if (Math.abs(score_curr) <= 100 && !isBestMove && Math.abs(lost) <= TINY) {
     quality = 'unclear';
     label = 'Unclear Position';
     colorClass = 'text-[#78909c] font-semibold';
     badgeColor = 'bg-[#78909c]';
     icon = '∞';
-  } else if (!isBestMove && change >= -15 && change < 0) {
+  } else if (!isBestMove && lost > 0 && lost <= TINY) {
     quality = 'excellent';
     label = 'Excellent';
     colorClass = 'text-[#66bb6a] font-semibold';
     badgeColor = 'bg-[#66bb6a]';
     icon = '★';
-  } else if (isBestMove || change >= 0) {
+  } else if (isBestMove || lost <= 0) {
     quality = 'best';
     label = 'Best Move';
     colorClass = 'text-emerald-500 font-semibold';
     badgeColor = 'bg-emerald-500';
     icon = '!';
   } else {
-    // Good Move fallback: not best move, evaluation change is between -35 and -15
+    // Good Move fallback: a small slip, too cheap to be an inaccuracy
     quality = 'good';
     label = 'Good Move';
     colorClass = 'text-emerald-600 font-medium';
@@ -140,5 +159,5 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
     icon = '!';
   }
 
-  return { quality, label, colorClass, badgeColor, icon, change: change / 100 };
+  return { quality, label, colorClass, badgeColor, icon, change: change / 100, lost };
 }

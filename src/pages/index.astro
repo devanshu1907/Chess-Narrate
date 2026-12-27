@@ -96,18 +96,21 @@ import { STORIES } from '../data/stories';
 					Move Quality Classifications
 				</h3>
 				<p>
-					Each move gets a rating based on how much it changed the engine's score. These are some of them:
+					Each move gets a rating based on how much it changed your winning chances, a number from 0 to 100 worked out from the engine's score. These are some of them:
 				</p>
 				<ul class="list-disc list-inside flex flex-col gap-1.5 pl-2 text-xs font-mono text-brand-body">
 					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: The engine's first choice, and the score jumps by at least 1.00 pawns (0.50 for a capture).</li>
-					<li><strong class="text-emerald-500">Best Move (!)</strong>: The engine's first choice, or a move that doesn't lower your score.</li>
-					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Not the first choice, but it costs you 0.15 pawns or less.</li>
-					<li><strong class="text-emerald-600">Good Move (!)</strong>: A small slip that costs you less than 0.50 pawns.</li>
+					<li><strong class="text-emerald-500">Best Move (!)</strong>: The engine's first choice, or a move that doesn't lower your winning chances. A first choice that turns out to lose 5 points or more is still marked down.</li>
+					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Not the first choice, but it costs you 1.5 points of winning chances or less.</li>
+					<li><strong class="text-emerald-600">Good Move (!)</strong>: A small slip that costs you less than 5 points.</li>
 					<li><strong class="text-slate-400">Only Move (□)</strong>: The only legal move in the position.</li>
 					<li><strong class="text-[#78909c]">Unclear (∞)</strong>: The game is close to level and the move hardly changed the score.</li>
+					<li><strong class="text-[#ab47bc]">Inaccuracy (?!)</strong>: Costs you 5 to 10 points.</li>
+					<li><strong class="text-amber-500">Mistake (?)</strong>: Costs you 10 to 15 points.</li>
+					<li><strong class="text-red-500">Blunder (??)</strong>: Costs you 15 points or more.</li>
 				</ul>
 				<p class="mt-2 text-xs">
-					The game review counts the blunders (??), mistakes (?) and dubious moves (?!) for each side, so you can see which moves to look at again.
+					The game review counts the blunders (??), mistakes (?) and inaccuracies (?!) for each side, so you can see which moves to look at again.
 				</p>
 			</div>
 		</article>
@@ -192,7 +195,7 @@ import { STORIES } from '../data/stories';
 						</span>
 					</summary>
 					<div class="mt-3 text-brand-body text-sm font-sans leading-relaxed border-t border-brand-hairline pt-3">
-						It depends on how much the move costs you. On ChessNarrate, a move that lowers your score by 2.00 pawns or more is a blunder, and one that lowers it by 0.80 to 2.00 pawns is a mistake. Other sites use their own limits.
+						It depends on how much the move costs you. ChessNarrate turns the engine's score into winning chances from 0 to 100. A move that loses 15 points or more is a blunder, and one that loses 10 to 15 is a mistake. Losing a pawn matters more in a level game than in one you are already winning. We use the same formula and limits as Lichess, but other sites have their own.
 					</div>
 				</details>
 
@@ -273,7 +276,7 @@ import { STORIES } from '../data/stories';
 						"name": "What makes a chess move a blunder vs a mistake?",
 						"acceptedAnswer": {
 							"@type": "Answer",
-							"text": "<p>It depends on how much the move costs you. On ChessNarrate, a move that lowers your score by 2.00 pawns or more is a blunder, and one that lowers it by 0.80 to 2.00 pawns is a mistake. Other sites use their own limits.</p>"
+							"text": "<p>It depends on how much the move costs you. ChessNarrate turns the engine's score into winning chances from 0 to 100. A move that loses 15 points or more is a blunder, and one that loses 10 to 15 is a mistake. Losing a pawn matters more in a level game than in one you are already winning. We use the same formula and limits as Lichess, but other sites have their own.</p>"
 						}
 					},
 					{
