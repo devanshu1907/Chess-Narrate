@@ -33,6 +33,7 @@ import type { BeatGame } from '../lib/beats';
 // Downloads after the page, so it doesn't hold up the board
 const loadBroadcast = () => import('./Broadcast');
 const Broadcast = lazy(loadBroadcast);
+const Radio = lazy(() => import('./Radio'));
 
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
@@ -110,6 +111,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
 
   // The game being broadcast, as it was when it started
   const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
+  const [radio, setRadio] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
 
   // Refs
@@ -1857,6 +1859,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           />
         </Suspense>
       )}
+      {radio && (
+        <Suspense fallback={null}>
+          <Radio {...radio} onClose={() => setRadio(null)} />
+        </Suspense>
+      )}
 
       {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
 
@@ -2150,6 +2157,19 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           >
             {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
           </button>
+          {canBroadcast && (
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                stopGeminiAudio();
+                hush();
+                setRadio({ game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails, side: fanSide });
+              }}
+              className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              Listen on the radio
+            </button>
+          )}
         </>)}
 
         {/* AI Narrator Box for Mobile Viewports */}

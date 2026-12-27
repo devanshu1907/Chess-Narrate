@@ -13,12 +13,15 @@ let hushes = 0; // goes up when everyone has to be quiet, so a line that is stil
 
 export const stampLine = (who: Speaker, text: string, stamp: string) => stamps.set(`${who} ${text}`, stamp);
 
-async function fetchLine(context: AudioContext, who: Speaker, text: string) {
+export const isVoiceOff = () => isOff;
+
+// A line as a WAV file, or null if the server says no
+export async function fetchSpeech(who: Speaker, text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   const stamp = stamps.get(`${who} ${text}`);
   const query = new URLSearchParams({ who, text, ...(stamp && { stamp }) });
-  const response = await fetch(`/voice?${query}`, { signal: AbortSignal.timeout(25_000) });
+  const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
-    return context.decodeAudioData(await response.arrayBuffer());
+    return response.arrayBuffer();
   }
   // 400 and 502 are about this line only
   if (![400, 502].includes(response.status)) isOff = true;
@@ -33,7 +36,7 @@ export function prepareLine(who: Speaker, text: string): Promise<AudioBuffer | n
   let line = lines.get(key);
   if (!line) {
     if (isOff) return Promise.resolve(null); // the lines that did arrive can still be played
-    line = fetchLine(context, who, text).catch(() => null).then((audio) => {
+    line = fetchSpeech(who, text).then((data) => data && context.decodeAudioData(data)).catch(() => null).then((audio) => {
       if (!audio) lines.delete(key); // try again if it comes up again
       return audio;
     });
