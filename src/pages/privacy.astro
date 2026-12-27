@@ -27,16 +27,16 @@ import Layout from '../layouts/Layout.astro';
 					1. Your Games Stay on Your Device
 				</h2>
 				<p>
-					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database, and we never receive your games. The one exception is the optional Gemini feature in section 3, which sends moves to Google.
+					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database on our side, and we never receive your games. The one exception is the optional Gemini feature in section 3, which sends moves to Google.
 				</p>
 			</div>
 
 			<div>
 				<h2 class="text-lg font-semibold text-brand-ink uppercase font-mono tracking-wide mb-2">
-					2. Local Storage Usage
+					2. What Your Browser Stores
 				</h2>
 				<p>
-					We use the browser's <code>localStorage</code> to remember your theme, your auto-speak setting, the story badges you earn and, if you add one, your Gemini API key. This stays in your browser and is never sent to us. Your Gemini key is sent only to Google, with each Gemini request. Clearing this site's data in your browser removes all of it.
+					We use the browser's <code>localStorage</code> to remember your theme, your auto-speak setting, the story badges you earn and, if you add one, your Gemini API key. We also use its built-in database (IndexedDB) to save the moves and scores of the last 200 games you analyzed, so opening one again is instant. All of this stays in your browser and is never sent to us. Your Gemini key is sent only to Google, with each Gemini request. Clearing this site's data in your browser removes all of it.
 				</p>
 			</div>
 
