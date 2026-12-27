@@ -1,6 +1,8 @@
 import { Chess } from 'chess.js';
 import { playMove, type MoveItem } from './moves';
 
+export type Side = 'white' | 'black';
+
 export interface Player {
   name: string;
   rating?: string;
@@ -18,6 +20,8 @@ export interface PgnGame {
   moves: MoveItem[];
   details: GameDetails | null; // null if the text is only moves
 }
+
+export const sideName = (side: Side, details: GameDetails | null) => details?.[side].name ?? (side === 'white' ? 'White' : 'Black');
 
 // A PGN we can't show. Its message is written for the visitor.
 export class PgnError extends Error {}

@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
+import { FANS } from '../data/fanLines';
 import { ANALYST, CALLER } from '../data/lines';
 import { MAX_BEATS, type BeatGame } from './beats';
 import { BLANKS, commentate } from './commentary';
 import { moveFacts } from './facts';
 import { GAME_NAMES, loadGame as load } from './fixtures/load';
 import { playMove } from './moves';
+import type { Side } from './pgn';
 
 const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-const ALL_LINES = [CALLER, ANALYST].flatMap((lines) => Object.values(lines).flat());
+const SETS = { neutral: { caller: CALLER, analyst: ANALYST }, ...FANS };
+const linesOf = ({ caller, analyst }: (typeof SETS)['ours']) => [caller, analyst].flatMap((lines) => Object.values(lines).flat());
+const NEUTRAL_LINES = linesOf(SETS.neutral);
+const ALL_LINES = Object.values(SETS).flatMap(linesOf);
 
 // Random legal moves with random scores and clocks. No real game is this wild, so it reaches the rare topics.
 function randomGame(seed: number, startFen = new Chess().fen()): BeatGame {
@@ -38,8 +43,8 @@ function randomGame(seed: number, startFen = new Chess().fen()): BeatGame {
 }
 
 // Everything that has to be true of what is said about a game
-function check(game: BeatGame) {
-  const commentary = commentate(game);
+function check(game: BeatGame, side: Side | null = null) {
+  const commentary = commentate(game, side);
   const said = commentary.flatMap(({ caller, analyst }) => [caller, analyst]);
   expect(new Set(said).size).toBe(said.length);
 
@@ -55,9 +60,26 @@ function check(game: BeatGame) {
       for (const [, piece, square] of text.matchAll(/(pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])/g)) {
         expect(NAMES[board.get(square as 'a1')!.type], text).toBe(piece);
       }
+      // "our knight on f7" means it belongs to the side they cheer for
+      for (const [, whose, square] of text.matchAll(/\b(our|their) (?:pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])/gi)) {
+        expect(board.get(square as 'a1')!.color === side?.[0], text).toBe(whose.toLowerCase() === 'our');
+      }
     }
   }
   return commentary;
+}
+
+// Both sides hear about the same moments, but never in the same words
+function checkBothSides(game: BeatGame) {
+  const [neutral, white, black] = ([null, 'white', 'black'] as const).map((side) => check(game, side));
+  const facts = (commentary: typeof neutral) => commentary.map(({ index, score, reasons }) => ({ index, score, reasons }));
+  expect(facts(white)).toEqual(facts(neutral));
+  expect(facts(black)).toEqual(facts(neutral));
+  white.forEach(({ caller, analyst }, i) => {
+    expect(new Set([caller, black[i].caller, neutral[i].caller]).size).toBe(3);
+    expect(new Set([analyst, black[i].analyst, neutral[i].analyst]).size).toBe(3);
+  });
+  return neutral;
 }
 
 const about = (game: BeatGame, san: string) => commentate(game).find(({ index }) => game.moves[index].san === san)!;
@@ -69,7 +91,7 @@ function oneMove(fen: string, san: string, before: number, after: number, extra:
 
 describe('the lines', () => {
   it('are about 150, and all different', () => {
-    expect(ALL_LINES.length).toBeGreaterThanOrEqual(140);
+    expect(NEUTRAL_LINES.length).toBeGreaterThanOrEqual(140);
     expect(new Set(ALL_LINES).size).toBe(ALL_LINES.length);
   });
 
@@ -84,7 +106,7 @@ describe('the lines', () => {
   });
 
   it('never run out: the last topic has one for every moment, with blanks that are always filled', () => {
-    for (const lines of [CALLER.plain, ANALYST.chances]) {
+    for (const lines of Object.values(SETS).flatMap(({ caller, analyst }) => [caller.plain, analyst.chances])) {
       expect(lines.length).toBeGreaterThanOrEqual(MAX_BEATS);
       for (const line of lines) {
         for (const [, blank] of line.matchAll(/\{(.*?)\}/g)) {
@@ -95,15 +117,26 @@ describe('the lines', () => {
   });
 });
 
+// These topics are tried without knowing whether they are true. Only a blank that can't be filled stops a false line.
+it.each(Object.entries(SETS))('%s: a line that needs a fact has its blank', (_, { analyst }) => {
+  const needs = {
+    hanging: /\{(loose|unguarded|taker)\}/, fork: /\{forker\}/, pin: /\{pinned\}/, skewer: /\{skewerer\}/,
+    timeTrouble: /\{clock\}/, threat: /\{prey\}/, material: /\{Leader\}/,
+  };
+  for (const [topic, blank] of Object.entries(needs)) {
+    for (const line of analyst[topic as keyof typeof needs]) expect(line).toMatch(blank);
+  }
+});
+
 it.each(GAME_NAMES)('%s: no line repeats, and every square is on the fact sheet', (name) => {
-  expect(check(load(name)).length).toBeGreaterThan(0);
+  expect(checkBothSides(load(name)).length).toBeGreaterThan(0);
 });
 
 it('holds for random games', () => {
   let moments = 0;
-  for (let seed = 1; seed <= 8; seed++) moments += check(randomGame(seed)).length;
+  for (let seed = 1; seed <= 8; seed++) moments += checkBothSides(randomGame(seed)).length;
   // Few pieces and pawns about to promote
-  for (let seed = 1; seed <= 8; seed++) moments += check(randomGame(seed, '3r3k/2P3pp/8/3Pp3/8/8/1p4PP/R6K w - e6 0 1')).length;
+  for (let seed = 1; seed <= 8; seed++) moments += checkBothSides(randomGame(seed, '3r3k/2P3pp/8/3Pp3/8/8/1p4PP/R6K w - e6 0 1')).length;
   expect(moments).toBeGreaterThan(100);
 }, 30_000);
 
@@ -113,6 +146,24 @@ it('says the same about a game every time', () => {
 
 it('says nothing before the engine has scored the game', () => {
   expect(commentate({ ...load('opera-game'), evalCache: {} })).toEqual([]);
+});
+
+describe('fans', () => {
+  const blunder = oneMove('rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'Qg5', 30, 900);
+
+  it('mourn their own blunder and enjoy the other one', () => {
+    const [white] = commentate(blunder, 'white');
+    const [black] = commentate(blunder, 'black');
+    expect(white.analyst).toMatch(/our knight on f3/i);
+    expect(white.analyst).toContain('queen on g5');
+    expect(black.analyst).toMatch(/our queen on g5/i);
+  });
+
+  it('win and lose the same checkmate', () => {
+    const last = (side: Side) => commentate(load('opera-game'), side).at(-1)!.caller;
+    expect(FANS.ours.caller.checkmate.map((line) => line.replace('{call}', 'Rook to d8'))).toContain(last('white'));
+    expect(FANS.theirs.caller.checkmate.map((line) => line.replace('{call}', 'Rook to d8'))).toContain(last('black'));
+  });
 });
 
 describe('what gets said', () => {

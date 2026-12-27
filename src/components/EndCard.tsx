@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import type { PieceRenderObject } from 'react-chessboard';
 import type { Beat, BeatGame } from '../lib/beats';
 import { endCard } from '../lib/endCard';
-import type { GameDetails } from '../lib/pgn';
+import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { shareLink } from '../lib/share';
 
 interface Props {
   game: BeatGame;
   beats: Beat[];
   details: GameDetails | null;
+  side: Side | null; // the one this broadcast cheered for
   pieces: PieceRenderObject;
   onReplay: () => void;
 }
@@ -16,17 +17,17 @@ interface Props {
 const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const count = (amount: number, thing: string) => `${amount} ${thing}${amount === 1 ? '' : 's'}`;
 
-// The turning point, the star piece, one lesson and a link to send
-export default function EndCard({ game, beats, details, pieces, onReplay }: Props) {
+// The turning point, the star piece, one lesson and a link to each side's story
+export default function EndCard({ game, beats, details, side, pieces, onReplay }: Props) {
   const { headline, turningPoint, star, lesson } = useMemo(() => endCard(game, beats, details), [game, beats, details]);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<Side | null>(null);
 
-  const copyLink = async () => {
-    const link = shareLink(window.location.origin, game.startFen, game.moves, details);
+  const copyLink = async (theirSide: Side) => {
+    const link = shareLink(window.location.origin, game.startFen, game.moves, details, theirSide);
     try {
       await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopied(theirSide);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
       window.prompt('Copy this:', link); // the browser wouldn't let us copy
     }
@@ -34,6 +35,7 @@ export default function EndCard({ game, beats, details, pieces, onReplay }: Prop
 
   const heading = 'text-sm text-brand-body';
   const button = 'min-h-11 px-5 rounded-pill text-sm font-semibold border cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden';
+  const quiet = 'border-brand-hairline-strong hover:bg-brand-canvas-soft2';
 
   return (
     <section aria-label="End of the broadcast" className="max-sm:mx-3 p-5 sm:p-6 flex flex-col gap-5 rounded-md bg-brand-canvas border border-brand-hairline shadow-lvl3 animate-fadeIn">
@@ -69,12 +71,25 @@ export default function EndCard({ game, beats, details, pieces, onReplay }: Prop
         <p>{lesson}</p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <button onClick={copyLink} className={`${button} border-brand-primary bg-brand-primary text-brand-on-primary hover:opacity-90`}>
-          <span aria-live="polite">{copied ? 'Link copied' : 'Copy link to share'}</span>
-        </button>
-        <button onClick={onReplay} className={`${button} border-brand-hairline-strong hover:bg-brand-canvas-soft2`}>Watch again</button>
+      <div>
+        <h4 className={heading}>Same game, two stories. Copy a link:</h4>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {(['white', 'black'] as const).map((option) => (
+            // The side they just watched is the one they need least
+            <button
+              key={option}
+              onClick={() => copyLink(option)}
+              aria-label={copied === option ? undefined : `Copy the link to ${sideName(option, details)}'s side`}
+              className={`${button} min-w-0 truncate ${option === side ? quiet : 'border-brand-primary bg-brand-primary text-brand-on-primary hover:opacity-90'}`}
+            >
+              {copied === option ? 'Link copied' : `For ${sideName(option, details)}`}
+            </button>
+          ))}
+        </div>
+        <p role="status" className="sr-only">{copied && 'Link copied'}</p>
       </div>
+
+      <button onClick={onReplay} className={`${button} ${quiet} self-start`}>Watch again</button>
     </section>
   );
 }

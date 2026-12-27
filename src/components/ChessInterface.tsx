@@ -11,7 +11,7 @@ import { gameAccuracy } from '../lib/accuracy';
 import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
-import { PgnError, readPgn, type GameDetails, type PgnGame } from '../lib/pgn';
+import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
 import { shareLink, unpackGame } from '../lib/share';
 import type { ImportedGame } from '../lib/import';
 import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
@@ -109,7 +109,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [isGeneratingReview, setIsGeneratingReview] = useState(false);
 
   // The game being broadcast, as it was when it started
-  const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null } | null>(null);
+  const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
+  const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
 
   // Refs
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -822,7 +823,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
   };
 
-  // Opens a game, seen from one side if a side is given
+  // Opens a game, seen and told from one side if a side is given
   const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black') => {
     const loadId = ++loadIdRef.current;
     setIsPlaying(false);
@@ -836,6 +837,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     newGameRef.current = true;
 
     if (color) setBoardOrientation(color);
+    setFanSide(color ?? null);
     setMoves(loadedMoves);
     setLoadedGame(details && { details, moves: loadedMoves });
     setLoadedFenStart(startFen);
@@ -875,7 +877,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   useEffect(() => {
     if (!isSharedGame) return;
     try {
-      openGame(unpackGame(window.location.search));
+      const game = unpackGame(window.location.search);
+      openGame(game, game.side ?? undefined);
     } catch {
       setHasStarted(false);
       setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
@@ -893,6 +896,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
 
     setMoves([]);
     setLoadedGame(null);
+    setFanSide(null);
     setLoadedFenStart(fen);
     setEvalCache({});
     setBestMovesCache({});
@@ -924,6 +928,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     
     setActualPlayerColor(chosenColor);
     setBoardOrientation(chosenColor);
+    setFanSide(chosenColor);
     
     setMoves([]);
     setLoadedGame(null);
@@ -1316,19 +1321,19 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // The commentators need every score, and the verdicts must not change halfway through
   const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
 
-  const startBroadcast = (game: BeatGame, details: GameDetails | null) => {
+  const startBroadcast = (game: BeatGame, details: GameDetails | null, side: Side | null = null) => {
     setIsPlaying(false);
     stopGeminiAudio();
     hush();
     unlockVoices(); // it has to happen during this tap
-    setBroadcast({ game, details });
+    setBroadcast({ game, details, side });
   };
 
   // Helper to copy FEN or PGN to clipboard
   const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
     const textToCopy = type === 'fen' ? positionFen
       : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, loadedFenStart, moves, currentDetails);
+      : shareLink(window.location.origin, loadedFenStart, moves, currentDetails, fanSide);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopiedText(type);
@@ -1845,7 +1850,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <Suspense fallback={null}>
           <Broadcast
             {...broadcast}
-            orientation={boardOrientation}
+            orientation={broadcast.side ?? boardOrientation}
             look={look}
             onClose={() => setBroadcast(null)}
           />
@@ -2118,15 +2123,33 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           )}
         </div>
 
-        {gameMode === 'analysis' && moves.length > 0 && (
+        {gameMode === 'analysis' && moves.length > 0 && (<>
+          <div role="group" aria-label="Whose side the commentators are on" className="mt-4 w-full max-w-[500px] flex items-center gap-2">
+            <span className="shrink-0 text-sm text-brand-body">Cheer for</span>
+            {(['white', null, 'black'] as const).map((option) => (
+              <button
+                key={option ?? 'neither'}
+                type="button"
+                aria-pressed={fanSide === option}
+                onClick={() => setFanSide(option)}
+                className={`flex-1 min-w-0 min-h-11 px-2 truncate rounded-sm text-sm border transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+                  fanSide === option
+                    ? 'border-brand-accent bg-brand-accent/5 text-brand-accent font-semibold'
+                    : 'border-brand-hairline text-brand-body hover:bg-brand-canvas-soft2'
+                }`}
+              >
+                {option ? sideName(option, currentDetails) : 'Neither'}
+              </button>
+            ))}
+          </div>
           <button
-            onClick={() => startBroadcast({ ...gradedGame, startClock: loadedGame?.details.startClock }, currentDetails)}
+            onClick={() => startBroadcast({ ...gradedGame, startClock: loadedGame?.details.startClock }, currentDetails, fanSide)}
             disabled={!canBroadcast}
-            className="mt-4 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
+            className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
           >
             {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
           </button>
-        )}
+        </>)}
 
         {/* AI Narrator Box for Mobile Viewports */}
         {renderNarratorBox('flex lg:hidden mt-4')}
@@ -2343,7 +2366,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
-              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openGame} />
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={(game) => openGame(game, game.side ?? undefined)} />
             </>
           )}
         </div>
