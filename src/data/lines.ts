@@ -224,3 +224,47 @@ export const ANALYST = {
 
 export type CallerTopic = keyof typeof CALLER;
 export type AnalystTopic = keyof typeof ANALYST;
+
+// When the viewer gets the board. Only {call}, {Mover} and {chance} can be filled here, and {call} is the viewer's move.
+export const YOUR_MOVE = {
+  ask: [
+    'Your move. What would you play for {Mover}?',
+    'Over to you. {Mover} to move.',
+    'Quiet, please. {Mover} is thinking, and so are you. Your move.',
+  ],
+  verdicts: {
+    // The same good move as in the game
+    asPlayed: [
+      '{call}! You found it. That is what was played.',
+      'Yes! {call}. The very move from the game.',
+    ],
+    best: [
+      "{call}! That is the engine's first choice.",
+      "Brilliant eye. {call} is the move the engine wants.",
+    ],
+    good: [
+      '{call} works too. {Mover} has a {chance}% chance.',
+      'Good move. After that, {Mover} is on {chance}%.',
+    ],
+    missed: [
+      'Not that one. {call} leaves {Mover} on {chance}%.',
+      'There is something better. {call} leaves {Mover} on {chance}%.',
+    ],
+    // The same error as in the game
+    sameMistake: [
+      '{call}. That is what happened in the game, and it was costly.',
+      'You are in good company. {call} was played in the game, and it was a mistake.',
+    ],
+  },
+};
+
+// One for the end card. Each is only used when the turning point really went that way (see lib/endCard.ts).
+export const LESSONS = {
+  missedMate: 'There was a checkmate on the board. When the king looks weak, check every check.',
+  hanging: 'Before you let go of a piece, look at everything the other side can take.',
+  time: 'Save some time on the clock for the big moments.',
+  missedCheck: 'The best move was a check. Look at every check before anything else.',
+  missedCapture: 'The best move was a capture. Look at every capture before you settle on a move.',
+  general: 'One move cost more than any other. When the game gets sharp, take a second look.',
+  clean: 'No big mistakes from either side. Steady moves can carry a whole game.',
+};

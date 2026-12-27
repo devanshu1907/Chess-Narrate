@@ -4,24 +4,11 @@ import { ANALYST, CALLER } from '../data/lines';
 import { MAX_BEATS, type BeatGame } from './beats';
 import { BLANKS, commentate } from './commentary';
 import { moveFacts } from './facts';
-import GAMES from './fixtures/game-scores.json';
+import { GAME_NAMES, loadGame as load } from './fixtures/load';
 import { playMove } from './moves';
 
 const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const ALL_LINES = [CALLER, ANALYST].flatMap((lines) => Object.values(lines).flat());
-
-function load(name: string): BeatGame {
-  const saved = GAMES.find((game) => game.name === name)!;
-  const chess = new Chess();
-  const startFen = chess.fen();
-  const moves = saved.pgn.split(' ').map((san) => playMove(chess, san));
-  const positions = [startFen, ...moves.map((move) => move.fen)];
-  const byFen = <T,>(list: (T | null)[]) =>
-    Object.fromEntries(list.flatMap((value, i) => (value === null ? [] : [[positions[i], value]]))) as Record<string, T>;
-  return {
-    moves, startFen, evalCache: byFen(saved.scores), bestMovesCache: byFen(saved.best), gapCache: byFen<number>(saved.gaps),
-  };
-}
 
 // Random legal moves with random scores and clocks. No real game is this wild, so it reaches the rare topics.
 function randomGame(seed: number, startFen = new Chess().fen()): BeatGame {
@@ -108,7 +95,7 @@ describe('the lines', () => {
   });
 });
 
-it.each(GAMES.map(({ name }) => name))('%s: no line repeats, and every square is on the fact sheet', (name) => {
+it.each(GAME_NAMES)('%s: no line repeats, and every square is on the fact sheet', (name) => {
   expect(check(load(name)).length).toBeGreaterThan(0);
 });
 

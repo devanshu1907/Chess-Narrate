@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
@@ -24,9 +24,11 @@ import { useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
+import { ENGINE_URL } from '../lib/engine';
+import { hush, unlockVoices } from '../lib/voices';
+import type { BeatGame } from '../lib/beats';
 
-// Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
-const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
+const Broadcast = lazy(() => import('./Broadcast')); // downloads with the first broadcast, not with the page
 
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
@@ -101,6 +103,9 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [showGameReview, setShowGameReview] = useState(false);
   const [gameReviewText, setGameReviewText] = useState('');
   const [isGeneratingReview, setIsGeneratingReview] = useState(false);
+
+  // The game being broadcast, as it was when it started
+  const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null } | null>(null);
 
   // Refs
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1301,13 +1306,25 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // If moves were tried out since, the result no longer belongs to the game on the board
+  const currentDetails = loadedGame && (moves === loadedGame.moves ? loadedGame.details : { ...loadedGame.details, result: undefined });
+
+  // The commentators need every score, and the verdicts must not change halfway through
+  const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
+
+  const startBroadcast = () => {
+    setIsPlaying(false);
+    stopGeminiAudio();
+    hush();
+    unlockVoices(); // it has to happen during this tap
+    setBroadcast({ game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails });
+  };
+
   // Helper to copy FEN or PGN to clipboard
   const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
-    // If moves were tried out since, the result no longer belongs to the game on the board
-    const details = loadedGame && (moves === loadedGame.moves ? loadedGame.details : { ...loadedGame.details, result: undefined });
     const textToCopy = type === 'fen' ? positionFen
       : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, loadedFenStart, moves, details);
+      : shareLink(window.location.origin, loadedFenStart, moves, currentDetails);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopiedText(type);
@@ -1815,6 +1832,17 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   return (
     <div className="w-full flex flex-col gap-6 max-sm:gap-2">
+      {broadcast && (
+        <Suspense fallback={null}>
+          <Broadcast
+            {...broadcast}
+            orientation={boardOrientation}
+            look={look}
+            onClose={() => setBroadcast(null)}
+          />
+        </Suspense>
+      )}
+
       {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
 
       {/* Mode Selection Tabs */}
@@ -2078,6 +2106,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </>
           )}
         </div>
+
+        {gameMode === 'analysis' && moves.length > 0 && (
+          <button
+            onClick={startBroadcast}
+            disabled={!canBroadcast}
+            className="mt-4 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
+          >
+            {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
+          </button>
+        )}
 
         {/* AI Narrator Box for Mobile Viewports */}
         {renderNarratorBox('flex lg:hidden mt-4')}
