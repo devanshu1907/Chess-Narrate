@@ -4,7 +4,7 @@ import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
-import { gradeMove, isMoveBook, isWhiteToMove } from '../lib/grade';
+import { gradeMove, isWhiteToMove } from '../lib/grade';
 
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
 const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
@@ -775,17 +775,14 @@ export default function ChessInterface() {
 
     const isWhite = isWhiteMove(currentMoveIndex);
     const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
-    const isBook = isMoveBook(currentMoveIndex, moves);
     const prevFen = currentMoveIndex === 0 ? loadedFenStart : moves[currentMoveIndex - 1]?.fen;
     const bestMove = bestMovesCache[prevFen] || '';
     
     const qualityInfo = getMoveQualityInfo(currentMoveIndex);
     const baseQuality = qualityInfo ? qualityInfo.quality : 'good';
 
-    // Map book moves to 'best' or 'good' based on engine evaluation for narration
-    const narrationQuality = isBook 
-      ? (baseQuality === 'excellent' || baseQuality === 'best' ? 'best' : 'good') 
-      : baseQuality;
+    // The narrator has no lines for book moves, so it treats them as good ones
+    const narrationQuality = baseQuality === 'book' ? 'good' : baseQuality;
 
     let isCurrent = true;
 
@@ -1067,11 +1064,6 @@ export default function ChessInterface() {
       const isWhite = isWhiteMove(idx);
       const stats = isWhite ? whiteStats : blackStats;
       
-      if (isMoveBook(idx, moves)) {
-        stats.book++;
-        return;
-      }
-      
       const qualityInfo = getMoveQualityInfo(idx);
       if (qualityInfo) {
         const q = qualityInfo.quality;
@@ -1146,24 +1138,20 @@ export default function ChessInterface() {
     return Math.round(400 + Math.pow(accuracy / 100, 2) * 2100);
   };
 
-  // Find the turning point of the game (largest evaluation drop)
+  // Find the turning point of the game (the error that gave up the most winning chances)
   const getTurningPoint = () => {
     let maxDrop = 0;
     let turningMoveIdx = -1;
     let turningPlayer = '';
     
     moves.forEach((_, idx) => {
-      if (isMoveBook(idx, moves)) return;
       const qualityInfo = getMoveQualityInfo(idx);
-      if (!qualityInfo) return;
+      if (!qualityInfo || !['dubious', 'mistake', 'blunder'].includes(qualityInfo.quality)) return;
       
-      if (qualityInfo.change < 0) {
-        const drop = Math.abs(qualityInfo.change);
-        if (drop > maxDrop) {
-          maxDrop = drop;
-          turningMoveIdx = idx;
-          turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
-        }
+      if (qualityInfo.lost > maxDrop) {
+        maxDrop = qualityInfo.lost;
+        turningMoveIdx = idx;
+        turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
       }
     });
     
@@ -1184,7 +1172,7 @@ export default function ChessInterface() {
     let turningText = '';
     if (turningPoint.idx !== -1) {
       const moveStr = getMoveLabel(turningPoint.idx);
-      turningText = `The critical turning point was on move ${moveStr}, where ${turningPoint.player} dropped ${turningPoint.drop.toFixed(2)} pawns.`;
+      turningText = `The critical turning point was on move ${moveStr}, where ${turningPoint.player}'s winning chances fell by ${Math.round(turningPoint.drop)} points out of 100.`;
     }
 
     let intro = '';
@@ -1248,7 +1236,7 @@ export default function ChessInterface() {
           let turningPointText = '';
           if (turningPoint.idx !== -1) {
             const moveStr = getMoveLabel(turningPoint.idx);
-            turningPointText = `The critical turning point occurred on move ${moveStr} when ${turningPoint.player} made a mistake/blunder that dropped the evaluation by ${turningPoint.drop.toFixed(2)} pawns.`;
+            turningPointText = `The critical turning point occurred on move ${moveStr} when ${turningPoint.player} made an error that cut their winning chances by ${Math.round(turningPoint.drop)} points out of 100.`;
           }
 
           const pgnString = getMovesText();
@@ -1553,7 +1541,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       { key: 'only_move', label: 'Only Move (□)', colorClass: 'text-slate-400 font-semibold' },
       { key: 'unclear', label: 'Unclear Position (∞)', colorClass: 'text-[#78909c]' },
       { key: 'interesting', label: 'Interesting (!?)', colorClass: 'text-[#ec407a]' },
-      { key: 'dubious', label: 'Dubious (?!)', colorClass: 'text-[#ab47bc]' },
+      { key: 'dubious', label: 'Inaccuracy (?!)', colorClass: 'text-[#ab47bc]' },
       { key: 'mistake', label: 'Mistake (?)', colorClass: 'text-amber-500' },
       { key: 'blunder', label: 'Blunder (??)', colorClass: 'text-red-500 font-bold' },
     ];

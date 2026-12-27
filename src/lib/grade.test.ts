@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { gradeMove, isMoveBook, isWhiteToMove } from './grade';
+import { gradeMove, isMoveBook, isWhiteToMove, winChance } from './grade';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 // Level 1 test position: Black to move at the very start of the game
@@ -46,21 +46,32 @@ describe('the side that moved', () => {
 });
 
 describe('verdict cut-offs', () => {
+  // The score at which White has this chance of winning (winChance, backwards)
+  const scoreFor = (chance: number) => Math.log(chance / (100 - chance)) / 0.00368208;
+
   // a3 is a quiet move, and 1. a3 is not on the book list
   it.each([
-    [-200, 'blunder'],
-    [-199, 'mistake'],
-    [-80, 'mistake'],
-    [-79, 'dubious'],
-    [-50, 'dubious'],
-    [-49, 'good'],
-    [-16, 'good'],
-    [-15, 'excellent'],
-    [-1, 'excellent'],
+    [15.01, 'blunder'],
+    [14.99, 'mistake'],
+    [10.01, 'mistake'],
+    [9.99, 'dubious'],
+    [5.01, 'dubious'],
+    [4.99, 'good'],
+    [1.51, 'good'],
+    [1.49, 'excellent'],
     [0, 'best'],
-  ])('a change of %i is %s', (change, quality) => {
-    // From +500, so "unclear" (a level position) stays out of the way
-    expect(grade(START, 'a3', 500, 500 + change)?.quality).toBe(quality);
+  ])('losing %f points of winning chance is %s', (lost, quality) => {
+    // From 80%, so "unclear" (a level position) stays out of the way
+    expect(grade(START, 'a3', scoreFor(80), scoreFor(80 - lost))?.quality).toBe(quality);
+  });
+
+  it('cares about a pawn in a level game, not in a won one', () => {
+    expect(grade(START, 'a3', 50, -70)?.label).toBe('Mistake');
+    expect(grade(START, 'a3', 1200, 1080)?.label).toBe('Excellent');
+  });
+
+  it("flags the engine's first choice too, if the next search shows it was wrong", () => {
+    expect(grade(START, 'a3', 100, -100, 'a2a3')?.quality).toBe('blunder');
   });
 
   it('calls a small change in a level position unclear, unless it was the best move', () => {
@@ -70,12 +81,12 @@ describe('verdict cut-offs', () => {
 
   it('calls a check that drops a little interesting', () => {
     const fen = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/P7/1PPP1PPP/RNBQKBNR w KQkq - 0 3';
-    expect(grade(fen, 'Bb5+', 500, 460)?.quality).toBe('interesting');
+    expect(grade(fen, 'Bb5+', 0, -40)?.quality).toBe('interesting');
   });
 
   it('puts "only move" ahead of everything but book', () => {
     expect(grade(START, 'a3', 500, 0, '', true)?.quality).toBe('only_move');
-    expect(grade(START, 'e4', 500, 0, '', true)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, 20, '', true)?.quality).toBe('book');
   });
 
   it('waits for both scores', () => {
@@ -98,7 +109,41 @@ describe('book moves', () => {
     expect(isMoveBook(0, [{ san: 'a3' }])).toBe(false);
   });
 
+  it('still flags a listed move that loses 5 points or more', () => {
+    expect(grade(START, 'e4', 20, -20)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, -60)?.quality).toBe('dubious');
+  });
+
   it('needs no engine score', () => {
     expect(grade(START, 'e4')).toMatchObject({ quality: 'book', change: 0 });
+  });
+});
+
+describe('winning chances', () => {
+  it('follows the Lichess formula', () => {
+    expect(winChance(0)).toBe(50);
+    expect(winChance(100)).toBeCloseTo(59.1, 1);
+    expect(winChance(-100)).toBeCloseTo(40.9, 1);
+    expect(winChance(9900)).toBeCloseTo(100, 5);
+  });
+
+  it("flags the same three moves as Lichess's scores in the sample game", () => {
+    const chess = new Chess();
+    chess.loadPgn(
+      '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 ' +
+      '10. Bg5 h6 11. Bxe7 Bxe7 12. O-O-O Rf8 13. Qe4 Bg5+ 14. Kb1 Rf4 15. Qxe5+ Kf7 16. Nxd5 cxd5 17. Bxd5+ Kf8 *'
+    );
+    const moves = chess.history({ verbose: true }).map((m) => ({ san: m.san, from: m.from, to: m.to, fen: m.after }));
+    // From the Lichess cloud analysis, December 2026: the start position, then one score per move
+    const scores = [
+      19, 18, 22, 18, 22, 7, 22, 19, 0, 0, 67, 88, 87, 86, 59, 63, 235, 223,
+      240, 50, 45, 41, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0,
+    ];
+    const evalCache = Object.fromEntries([START, ...moves.map((m) => m.fen)].map((fen, i) => [fen, scores[i]]));
+    const flagged = moves.flatMap((m, i) => {
+      const verdict = gradeMove(i, { moves, startFen: START, evalCache, bestMovesCache: {} })!;
+      return ['dubious', 'mistake', 'blunder'].includes(verdict.quality) ? [`${m.san}: ${verdict.label}`] : [];
+    });
+    expect(flagged).toEqual(['Nxd5: Inaccuracy', 'Ne7: Mistake', 'Bg5: Blunder']);
   });
 });
