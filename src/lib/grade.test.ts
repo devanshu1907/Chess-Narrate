@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { gradeMove, isWhiteToMove, winChance } from './grade';
+import { betterMove, gradeMove, isWhiteToMove, winChance } from './grade';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 // Level 1 test position: Black to move at the very start of the game
@@ -187,5 +187,41 @@ describe('brilliant and only moves', () => {
     expect(verdict(90, 90, { isSacrifice: false, gap: 15 })).toBe('only_move');
     expect(verdict(90, 90, { isSacrifice: false, gap: 14 })).toBe('best');
     expect(verdict(90, 90, { isSacrifice: false, gap: 15, best: 'd2d4' })).toBe('unclear');
+  });
+});
+
+it('does not call a knight the best move when the engine wanted a queen', () => {
+  const startFen = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
+  const verdict = (san: string) => {
+    const move = { san, from: 'a7', to: 'a8', fen: san };
+    return gradeMove(0, {
+      moves: [move], startFen, evalCache: { [startFen]: 900, [san]: 850 }, bestMovesCache: { [startFen]: 'a7a8q' },
+    })!.quality;
+  };
+  expect(verdict('a8=Q')).toBe('best');
+  expect(verdict('a8=N')).not.toBe('best');
+});
+
+describe('the better move', () => {
+  function better(fen: string, san: string, before: number, after: number, best?: string) {
+    const m = new Chess(fen).move(san);
+    return betterMove(0, {
+      moves: [{ san: m.san, from: m.from, to: m.to, fen: m.after }],
+      startFen: fen,
+      evalCache: { [fen]: before, [m.after]: after },
+      bestMovesCache: best ? { [fen]: best } : {},
+    });
+  }
+
+  it('is offered for either side once a move costs 5 points', () => {
+    expect(better(START, 'a3', 0, -60, 'e2e4')).toEqual({ from: 'e2', to: 'e4' });
+    expect(better(BLACK_FIRST, 'Qg5', 30, 800, 'b8c6')).toEqual({ from: 'b8', to: 'c6' });
+    expect(better(START, 'a3', 0, -50, 'e2e4')).toBeNull();
+  });
+
+  it('is not the move that was played, and waits for the engine', () => {
+    expect(better(START, 'a3', 0, -300, 'a2a3')).toBeNull();
+    expect(better('8/4P3/8/8/8/k7/8/K7 w - - 0 1', 'e8=N', 900, 0, 'e7e8q')).toBeNull();
+    expect(better(START, 'a3', 0, -300)).toBeNull();
   });
 });

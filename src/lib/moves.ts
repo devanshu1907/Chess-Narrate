@@ -1,4 +1,4 @@
-import type { Chess, Move, Square } from 'chess.js';
+import { Chess, type Move, type Square } from 'chess.js';
 
 export interface MoveItem {
   san: string;
@@ -47,6 +47,22 @@ export function isSacrifice(chess: Chess, move: Move): boolean {
     .flat()
     .some((piece) => piece && piece.color === move.color && piece.type !== 'p' && piece.type !== 'k'
       && exchange(chess, piece.square) - taken >= (piece.square === move.to ? 1 : 2));
+}
+
+export interface Target {
+  isCapture: boolean;
+  isPromotion: boolean;
+}
+
+// Where the piece on this square can go. Null if it isn't a piece of the side to move.
+export function targetsFrom(fen: string, square: string): Record<string, Target> | null {
+  const chess = new Chess(fen);
+  if (chess.get(square as Square)?.color !== chess.turn()) return null;
+  return Object.fromEntries(
+    chess
+      .moves({ square: square as Square, verbose: true })
+      .map((move) => [move.to, { isCapture: !!move.captured, isPromotion: !!move.promotion }])
+  );
 }
 
 // Plays a move on the board and describes it. Throws if the move is illegal.
