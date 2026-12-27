@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { findBeats, MAX_BEATS, turningPoint, type BeatGame } from './beats';
-import GAMES from './fixtures/game-scores.json'; // the sample and the six stories, scored by the site's engine at depth 14
+import { GAMES } from './fixtures/load';
 import { gradeMove } from './grade';
 import { playMove, type MoveItem } from './moves';
 

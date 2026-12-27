@@ -20,15 +20,19 @@ import GameImport from './GameImport';
 import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
 import LookPicker from './LookPicker';
+import Showcase from './Showcase';
 import { useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
+import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
 import { hush, unlockVoices } from '../lib/voices';
 import type { BeatGame } from '../lib/beats';
 
-const Broadcast = lazy(() => import('./Broadcast')); // downloads with the first broadcast, not with the page
+// Downloads after the page, so it doesn't hold up the board
+const loadBroadcast = () => import('./Broadcast');
+const Broadcast = lazy(loadBroadcast);
 
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
@@ -1312,12 +1316,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // The commentators need every score, and the verdicts must not change halfway through
   const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
 
-  const startBroadcast = () => {
+  const startBroadcast = (game: BeatGame, details: GameDetails | null) => {
     setIsPlaying(false);
     stopGeminiAudio();
     hush();
     unlockVoices(); // it has to happen during this tap
-    setBroadcast({ game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails });
+    setBroadcast({ game, details });
   };
 
   // Helper to copy FEN or PGN to clipboard
@@ -1816,8 +1820,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
-  // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
+  // Until there is a game, the page is only a broadcast to watch, a sentence and a button
   const isStartScreen = !hasStarted && moves.length === 0;
+
+  // So Play answers at once. If it fails, Play asks for it again.
+  useEffect(() => {
+    if (isStartScreen) loadBroadcast().catch(() => {});
+  }, [isStartScreen]);
 
   // Once their games are on screen, the next visit counts new ones from here
   const markGamesSeen = () => {
@@ -1902,6 +1911,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
+          {isStartScreen ? (
+            <Showcase look={look} orientation={boardOrientation} onPlay={() => startBroadcast(openShowcase(), SHOWCASE_DETAILS)} />
+          ) : <>
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
@@ -1992,7 +2004,6 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           {renderPlayer(boardOrientation)}
  
-        {!isStartScreen && <>
         {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
         <div className="flex items-center gap-1 sm:gap-2 sm:mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline sm:rounded-md sm:p-2 justify-center shadow-lvl2 max-sm:order-last max-sm:sticky max-sm:bottom-0 max-sm:z-30 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:border-x-0">
           <button
@@ -2109,7 +2120,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
         {gameMode === 'analysis' && moves.length > 0 && (
           <button
-            onClick={startBroadcast}
+            onClick={() => startBroadcast({ ...gradedGame, startClock: loadedGame?.details.startClock }, currentDetails)}
             disabled={!canBroadcast}
             className="mt-4 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
           >
