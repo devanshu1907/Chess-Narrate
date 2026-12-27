@@ -19,7 +19,7 @@ export interface PgnGame {
   details: GameDetails | null; // null if the text is only moves
 }
 
-// A PGN we understand but can't show. Its message is written for the visitor.
+// A PGN we can't show. Its message is written for the visitor.
 export class PgnError extends Error {}
 
 // [%clk 0:04:53.6], as both Chess.com and Lichess write it after each move
@@ -56,7 +56,7 @@ function readDetails(headers: Record<string, string>, hasClocks: boolean): GameD
   return { white, black, result, startClock: startClock ? Number(startClock) : undefined };
 }
 
-// Reads one game. Throws a PgnError if it can't be shown, and chess.js's own error if it isn't a valid PGN.
+// Reads one game. Throws a PgnError if it can't be shown.
 export function readPgn(pgn: string): PgnGame {
   const variant = pgn.match(/^\s*\[Variant\s+"([^"]*)"\]/im)?.[1];
   if (variant && !/^(standard|chess|from position)$/i.test(variant)) {
@@ -64,7 +64,14 @@ export function readPgn(pgn: string): PgnGame {
   }
 
   const chess = new Chess();
-  chess.loadPgn(pgn);
+  try {
+    chess.loadPgn(pgn);
+  } catch (error) {
+    const move = error instanceof Error && error.message.match(/^Invalid move in PGN: (.+)$/)?.[1];
+    throw new PgnError(move
+      ? `"${move}" isn't a legal move in this game. Check it for a typo.`
+      : "This game couldn't be read. Check that all of it was copied.");
+  }
   const history = chess.history({ verbose: true });
   if (history.length === 0) throw new PgnError('This game has no moves.');
 

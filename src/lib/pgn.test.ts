@@ -78,8 +78,9 @@ describe('readPgn', () => {
     expect(() => readPgn('[White "Anna"]\n[Result "1-0"]\n\n1-0')).toThrow('no moves');
   });
 
-  it('throws on moves that are not legal', () => {
-    expect(() => readPgn('1. e5')).toThrow();
+  it('names a move that is not legal, and explains text it cannot read', () => {
+    expect(() => readPgn('1. e4 e5 2. Nf4')).toThrow('"Nf4" isn\'t a legal move');
+    expect(() => readPgn('1. e4 {no end')).toThrow(PgnError);
   });
 });
 

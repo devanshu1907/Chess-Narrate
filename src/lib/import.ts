@@ -36,7 +36,7 @@ export interface ChesscomGame {
   black: ChesscomPlayer;
 }
 
-// Returns the reply with parse applied to its text
+// Returns the reply with parse applied to its text.
 async function get<T>(site: Site, url: string, user: string, parse: (text: string) => T, headers?: HeadersInit): Promise<T> {
   const name = SITES[site];
   let res: Response;
@@ -45,7 +45,7 @@ async function get<T>(site: Site, url: string, user: string, parse: (text: strin
   } catch {
     throw new ImportError(`Couldn't reach ${name}. Check your connection and try again.`);
   }
-  if (res.status === 404) throw new ImportError(`${name} has no player called "${user}". Check the spelling.`);
+  if (res.status === 404) throw new ImportError(`${name} has no player called "${user}". Check the spelling and the site.`);
   if (res.status === 429) throw new ImportError(`${name} is busy. Wait a minute and try again.`);
   if (!res.ok) throw new ImportError(`${name} didn't answer properly (error ${res.status}). Try again later.`);
   try {
@@ -140,6 +140,19 @@ async function lichessGames(user: string): Promise<ImportedGame[]> {
   const parse = (text: string): LichessGame[] => text.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
   const url = `https://lichess.org/api/games/user/${encodeURIComponent(user)}?${options}`;
   return fromLichess(await get('lichess', url, user, parse, { Accept: 'application/x-ndjson' }), user);
+}
+
+export async function lichessGamePgn(id: string): Promise<string> {
+  try {
+    const res = await fetch(`https://lichess.org/game/export/${id}?clocks=true&evals=false`, {
+      headers: { Accept: 'application/x-chess-pgn' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) return await res.text();
+  } catch {
+    // Browsers hide Lichess's "not found" for a game, so it looks the same as having no connection
+  }
+  throw new ImportError("Lichess didn't send this game. Check the link and your connection, then try again.");
 }
 
 export async function latestGames(site: Site, username: string): Promise<ImportedGame[]> {

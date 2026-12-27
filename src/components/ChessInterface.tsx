@@ -11,7 +11,6 @@ import { gameAccuracy } from '../lib/accuracy';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { PgnError, readPgn, type GameDetails } from '../lib/pgn';
-import type { ImportedGame } from '../lib/import';
 import GameImport from './GameImport';
 import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
@@ -43,9 +42,6 @@ export const HEADLINE = 'Paste your chess game and get a comment on every move.'
 export default function ChessInterface() {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'username' | 'pgn' | 'fen'>('username');
-  const [inputText, setInputText] = useState('');
-  const [error, setError] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
 
   // Play vs AI state
@@ -799,29 +795,29 @@ export default function ChessInterface() {
     generateCommentary();
   }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
-  // Load PGN
-  const handleLoadPgn = async (pgnStr: string) => {
+  // On phones the box and its list are far below the board
+  const showBoard = () => {
+    const board = document.getElementById('board');
+    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
+  };
+
+  // Opens a game, seen from one side if a side is given. Returns what went wrong, or nothing.
+  const handleLoadPgn = async (pgn: string, color?: 'white' | 'black') => {
     const loadId = ++loadIdRef.current;
-    setError('');
     setIsPlaying(false);
     try {
-      const cleanPgn = pgnStr.trim();
-      if (!cleanPgn) {
-        setError('Please enter a PGN string.');
-        return;
-      }
-
-      const { startFen, moves: loadedMoves, details } = readPgn(cleanPgn);
+      const { startFen, moves: loadedMoves, details } = readPgn(pgn);
 
       const key = gameKey(startFen, loadedMoves);
       const saved = await loadAnalysis(key);
-      if (loadId !== loadIdRef.current) return;
+      if (loadId !== loadIdRef.current) return '';
       unsavedGameRef.current = saved ? '' : key;
 
       // Interrupt any current evaluation
       cancelSearch();
       newGameRef.current = true;
 
+      if (color) setBoardOrientation(color);
       setMoves(loadedMoves);
       setLoadedGame(details && { details, moves: loadedMoves });
       setLoadedFenStart(startFen);
@@ -842,64 +838,46 @@ export default function ChessInterface() {
       setShowGameReview(false);
       setGameReviewText('');
       setIsGeneratingReview(false);
-    } catch (err: any) {
-      setError(err instanceof PgnError ? err.message : 'Invalid PGN format. Please verify the move syntax.');
+      showBoard();
+      return '';
+    } catch (err) {
+      if (err instanceof PgnError) return err.message;
+      console.error('Could not open the game:', err);
+      return 'Something went wrong. Try again.';
     }
   };
 
-  // Open a game from the username list, seen from that player's side
-  const handlePickGame = (game: ImportedGame) => {
-    setBoardOrientation(game.userColor);
-    handleLoadPgn(game.pgn);
-    // On phones the list is far below the board
-    const board = document.getElementById('board');
-    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
-  };
-
-  // Load FEN
-  const handleLoadFen = (fenStr: string) => {
+  // Set up a position that readInput has checked
+  const handleLoadFen = (fen: string) => {
     loadIdRef.current++;
-    setError('');
     setIsPlaying(false);
-    try {
-      const cleanFen = fenStr.trim();
-      if (!cleanFen) {
-        setError('Please enter a FEN string.');
-        return;
-      }
 
-      const tempChess = new Chess();
-      tempChess.load(cleanFen); // Throws if invalid
+    // Interrupt any current evaluation
+    cancelSearch();
+    newGameRef.current = true;
 
-      // Interrupt any current evaluation
-      cancelSearch();
-      newGameRef.current = true;
+    setMoves([]);
+    setLoadedGame(null);
+    setLoadedFenStart(fen);
+    setEvalCache({});
+    setBestMovesCache({});
+    setDepthCache({});
+    setGapCache({});
+    setEvalQueue([fen]);
 
-      setMoves([]);
-      setLoadedGame(null);
-      setLoadedFenStart(cleanFen);
-      setEvalCache({});
-      setBestMovesCache({});
-      setDepthCache({});
-      setGapCache({});
-      setEvalQueue([cleanFen]);
-      
-      setCurrentMoveIndex(-1);
-      setPositionFen(cleanFen);
+    setCurrentMoveIndex(-1);
+    setPositionFen(fen);
 
-      // Reset narration tracking
-      lastNarratedFenRef.current = null;
-      setShowGameReview(false);
-      setGameReviewText('');
-      setIsGeneratingReview(false);
-    } catch (err: any) {
-      setError('Invalid FEN format. Verify the configuration values and piece placement.');
-    }
+    // Reset narration tracking
+    lastNarratedFenRef.current = null;
+    setShowGameReview(false);
+    setGameReviewText('');
+    setIsGeneratingReview(false);
+    showBoard();
   };
 
   const handleStartPlayGame = () => {
     loadIdRef.current++;
-    setError('');
     setIsPlaying(false);
     
     let chosenColor: 'white' | 'black' = 'white';
@@ -2274,116 +2252,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           ) : (
             <>
-              {/* Tabs for username/PGN/FEN */}
-              <div className="flex flex-wrap gap-2 border-b border-brand-hairline pb-4 mb-4 pr-8 select-none">
-                <button
-                  onClick={() => {
-                    setActiveTab('username');
-                    setInputText('');
-                    setError('');
-                  }}
-                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'username'
-                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
-                      : 'text-brand-body hover:bg-brand-canvas-soft2'
-                  }`}
-                >
-                  Username
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab('pgn');
-                    setInputText('');
-                    setError('');
-                  }}
-                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'pgn'
-                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
-                      : 'text-brand-body hover:bg-brand-canvas-soft2'
-                  }`}
-                >
-                  PGN
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab('fen');
-                    setInputText('');
-                    setError('');
-                  }}
-                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'fen'
-                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
-                      : 'text-brand-body hover:bg-brand-canvas-soft2'
-                  }`}
-                >
-                  FEN
-                </button>
-              </div>
-     
-              {/* Form Area */}
-              {activeTab === 'username' && <GameImport inputId="chess-input" onPick={handlePickGame} />}
-              <div className="flex flex-col gap-3">
-                {activeTab !== 'username' && <>
-                <label htmlFor="chess-input" className="text-xs font-mono text-brand-body select-none">
-                  Enter {activeTab === 'pgn' ? 'PGN string' : 'FEN string'}…
-                </label>
-                <textarea
-                  id="chess-input"
-                  rows={4}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder={
-                    activeTab === 'pgn'
-                      ? '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6…'
-                      : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1…'
-                  }
-                  className="w-full bg-brand-canvas border border-brand-hairline rounded-sm p-3 font-mono text-sm text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden transition-all placeholder:text-brand-mute/60"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                </>}
-     
-                {/* Inline Error Alert */}
-                {error && (
-                  <div 
-                    aria-live="polite" 
-                    className="flex items-start gap-2 text-xs text-brand-danger bg-brand-danger/5 border border-brand-danger/20 rounded-sm p-3 font-mono animate-fadeIn"
-                  >
-                    <svg aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                    <span>{error}</span>
-                  </div>
-                )}
-     
-                {/* Buttons Row */}
-                <div className="flex flex-wrap gap-2 items-center mt-2">
-                  {activeTab !== 'username' && <button
-                    onClick={() => {
-                      if (activeTab === 'pgn') handleLoadPgn(inputText);
-                      else handleLoadFen(inputText);
-                    }}
-                    className="px-6 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
-                  >
-                    Load {activeTab === 'pgn' ? 'PGN' : 'FEN'}
-                  </button>}
-     
-                  <button
-                    onClick={() => {
-                      if (activeTab !== 'fen') {
-                        if (activeTab === 'pgn') setInputText(SAMPLE_PGN);
-                        handleLoadPgn(SAMPLE_PGN);
-                      } else {
-                        setInputText(SAMPLE_FEN);
-                        handleLoadFen(SAMPLE_FEN);
-                      }
-                    }}
-                    className="px-4 py-2 rounded-pill text-sm font-semibold bg-brand-canvas text-brand-ink border border-brand-hairline hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
-                  >
-                    Load Sample
-                  </button>
-                </div>
-              </div>
+              <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} onPgn={handleLoadPgn} onFen={handleLoadFen} />
             </>
           )}
         </div>
