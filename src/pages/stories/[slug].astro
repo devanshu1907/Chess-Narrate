@@ -19,7 +19,7 @@ if (!story) {
 
 <Layout 
 	title={`${story.title} — Interactive Chess Story | ChessNarrate`}
-	description={`${story.subtitle} (${story.year}). ${story.description.slice(0, 140)}...`}
+	description={`${story.subtitle} (${story.year}). ${story.description.slice(0, 140).replace(/\s+\S*$/, '')}...`}
 >
 	<section class="max-w-5xl mx-auto flex flex-col gap-4 py-4 font-sans">
 		<a href="/stories" class="text-xs font-mono text-brand-accent hover:underline flex items-center gap-1.5 w-fit select-none">

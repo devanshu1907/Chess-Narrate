@@ -144,6 +144,7 @@ export default function ChessInterface() {
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
   const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
+  const newGameRef = useRef(false); // true when a game was just loaded and the engine should forget the last one
   const tempScoreRef = useRef<number>(0);
   const tempIsMateRef = useRef<boolean>(false);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -304,21 +305,17 @@ export default function ChessInterface() {
       tempScoreRef.current = 0;
       tempIsMateRef.current = false;
       
+      if (newGameRef.current) {
+        workerRef.current.postMessage('ucinewgame'); // clears its memory, so a reload scores the same
+        newGameRef.current = false;
+      }
       workerRef.current.postMessage(`position fen ${nextFen}`);
       workerRef.current.postMessage('go depth 10');
 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
-        if (evaluatingFenRef.current === nextFen) {
-          console.warn("Evaluation timed out for FEN:", nextFen);
-          if (workerRef.current) {
-            workerRef.current.postMessage('stop');
-          }
-          setEvalCache(prev => ({ ...prev, [nextFen]: 0 }));
-          setBestMovesCache(prev => ({ ...prev, [nextFen]: '(none)' }));
-          evaluatingFenRef.current = null;
-          setEngineStatus('ready');
-        }
+        // Out of time: the engine answers "stop" with its best move and score so far, and onmessage saves them
+        if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
       }, 3000);
     }
   }, [evalQueue, engineStatus]);
@@ -332,11 +329,12 @@ export default function ChessInterface() {
     workerRef.current.postMessage('stop');
   };
 
-  // Prioritize active FENs to evaluate immediately
+  // Evaluate a new FEN immediately. One that is already waiting or running keeps its place: the
+  // engine's scores depend on what it searched before, so clicking around must not change the order.
   const prioritizeEvaluation = (fen: string) => {
-    if (evalCache[fen] !== undefined) return;
+    if (evalCache[fen] !== undefined || evaluatingFenRef.current === fen || evalQueue.includes(fen)) return;
     
-    // Move this FEN to the front of the queue
+    // Put this FEN at the front of the queue
     setEvalQueue(prev => [fen, ...prev.filter(f => f !== fen)]);
 
     // Interrupt current evaluation if it is running and is NOT this fen
@@ -344,6 +342,21 @@ export default function ChessInterface() {
       cancelSearch();
     }
   };
+
+  // Who played a move, and its number, come from the position before it: a game can start with
+  // Black to move, or at any move number, so counting moves from the start gets both wrong.
+  const fenBefore = (index: number) => (index <= 0 ? loadedFenStart : moves[index - 1].fen);
+  const isWhiteMove = (index: number) => fenBefore(index).split(' ')[1] !== 'b';
+  const getMoveNumber = (index: number) => parseInt(fenBefore(index).split(' ')[5]) || 1;
+
+  // "12.Nf3" for White, "12...Nf6" for Black
+  const getMoveLabel = (index: number) => `${getMoveNumber(index)}${isWhiteMove(index) ? '.' : '...'}${moves[index].san}`;
+
+  // The moves as text, like "1. e4 e5 2. Nf3"
+  const getMovesText = () => moves.map((m, i) => {
+    if (isWhiteMove(i)) return `${getMoveNumber(i)}. ${m.san}`;
+    return i === 0 ? `${getMoveNumber(i)}... ${m.san}` : m.san;
+  }).join(' ');
 
   // Helper to check if it is the player's turn
   const getIsPlayersTurn = () => {
@@ -756,7 +769,7 @@ export default function ChessInterface() {
     lastNarratedFenRef.current = activeFen;
     lastSettingsRef.current = { personality: narratorPersonality, useGemini };
 
-    const isWhite = currentMoveIndex % 2 === 0;
+    const isWhite = isWhiteMove(currentMoveIndex);
     const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
     const isBook = isMoveBook(currentMoveIndex, moves);
     const prevFen = currentMoveIndex === 0 ? loadedFenStart : moves[currentMoveIndex - 1]?.fen;
@@ -852,6 +865,7 @@ export default function ChessInterface() {
 
       // Interrupt any current evaluation
       cancelSearch();
+      newGameRef.current = true;
 
       setMoves(movesWithFen);
       setLoadedFenStart(SAMPLE_FEN);
@@ -890,6 +904,7 @@ export default function ChessInterface() {
 
       // Interrupt any current evaluation
       cancelSearch();
+      newGameRef.current = true;
 
       setMoves([]);
       setLoadedFenStart(cleanFen);
@@ -1058,7 +1073,7 @@ export default function ChessInterface() {
     
     if (score_curr === undefined || score_prev === undefined) return null;
     
-    const isWhite = index % 2 === 0;
+    const isWhite = isWhiteMove(index);
     const change = isWhite ? (score_curr - score_prev) : (score_prev - score_curr);
     
     const bestMove = bestMovesCache[fen_prev];
@@ -1147,7 +1162,7 @@ export default function ChessInterface() {
     const blackStats = { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, interesting: 0, dubious: 0, mistake: 0, blunder: 0, only_move: 0, unclear: 0 };
     
     moves.forEach((move, idx) => {
-      const isWhite = idx % 2 === 0;
+      const isWhite = isWhiteMove(idx);
       const stats = isWhite ? whiteStats : blackStats;
       
       if (isMoveBook(idx, moves)) {
@@ -1212,7 +1227,7 @@ export default function ChessInterface() {
     let count = 0;
 
     moves.forEach((_, idx) => {
-      const isWhite = idx % 2 === 0;
+      const isWhite = isWhiteMove(idx);
       if ((color === 'white' && !isWhite) || (color === 'black' && isWhite)) return;
 
       const qualityInfo = getMoveQualityInfo(idx);
@@ -1245,7 +1260,7 @@ export default function ChessInterface() {
         if (drop > maxDrop) {
           maxDrop = drop;
           turningMoveIdx = idx;
-          turningPlayer = idx % 2 === 0 ? 'White' : 'Black';
+          turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
         }
       }
     });
@@ -1266,9 +1281,7 @@ export default function ChessInterface() {
     const turningPoint = getTurningPoint();
     let turningText = '';
     if (turningPoint.idx !== -1) {
-      const moveNum = Math.floor(turningPoint.idx / 2) + 1;
-      const isWhite = turningPoint.idx % 2 === 0;
-      const moveStr = `${moveNum}.${isWhite ? '' : '..'}${moves[turningPoint.idx].san}`;
+      const moveStr = getMoveLabel(turningPoint.idx);
       turningText = `The critical turning point was on move ${moveStr}, where ${turningPoint.player} dropped ${turningPoint.drop.toFixed(2)} pawns.`;
     }
 
@@ -1316,11 +1329,11 @@ export default function ChessInterface() {
     const blackElo = estimateElo(blackAccuracy);
 
     // Filter key moments (Brilliants, Blunders, Mistakes)
-    const keyMoments: { idx: number; move: MoveItem; qualityInfo: any; isWhite: boolean }[] = [];
+    const keyMoments: { idx: number; move: MoveItem; qualityInfo: any }[] = [];
     moves.forEach((move, idx) => {
       const qualityInfo = getMoveQualityInfo(idx);
       if (qualityInfo && (qualityInfo.quality === 'brilliant' || qualityInfo.quality === 'blunder' || qualityInfo.quality === 'mistake')) {
-        keyMoments.push({ idx, move, qualityInfo, isWhite: idx % 2 === 0 });
+        keyMoments.push({ idx, move, qualityInfo });
       }
     });
 
@@ -1332,13 +1345,11 @@ export default function ChessInterface() {
           const turningPoint = getTurningPoint();
           let turningPointText = '';
           if (turningPoint.idx !== -1) {
-            const moveNum = Math.floor(turningPoint.idx / 2) + 1;
-            const isWhite = turningPoint.idx % 2 === 0;
-            const moveStr = `${moveNum}.${isWhite ? '' : '..'}${moves[turningPoint.idx].san}`;
+            const moveStr = getMoveLabel(turningPoint.idx);
             turningPointText = `The critical turning point occurred on move ${moveStr} when ${turningPoint.player} made a mistake/blunder that dropped the evaluation by ${turningPoint.drop.toFixed(2)} pawns.`;
           }
 
-          const pgnString = moves.map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ''}${m.san}`).join(' ');
+          const pgnString = getMovesText();
 
           const prompt = `You are a professional, witty chess coach and analyst. Write a post-game "report card" summary for this chess match in the voice of a ${narratorPersonality} chess commentator.
 Here are the game details:
@@ -1351,31 +1362,7 @@ ${turningPointText}
 
 Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus on the overall narrative of the game, how the players started, the critical turning point, and what they need to work on. Speak directly to the players or the reader. Keep the tone highly customized to your ${narratorPersonality} personality (e.g. dry sarcastic jabs for sarcastic, pirate lingo for pirate, supportive advice for supportive, and strict academic positional analysis for grandmaster). Do not include FEN coordinates or raw score change numbers.`;
 
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey.trim()}`,
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                  maxOutputTokens: 250,
-                  temperature: 0.85
-                }
-              })
-            }
-          );
-
-          if (!res.ok) {
-            const errData = await res.json();
-            throw new Error(errData.error?.message || 'API request failed');
-          }
-
-          const data = await res.json();
-          review = data.contents?.[0]?.parts?.[0]?.text || '';
-          review = review.trim().replace(/^"|"$/g, '');
+          review = await askGemini(prompt, geminiApiKey, 1000);
         } else {
           review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteElo, blackElo, whiteStats, blackStats, narratorPersonality);
         }
@@ -1453,8 +1440,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </h3>
           {keyMoments.length > 0 ? (
             <div className="flex flex-wrap gap-2 max-h-[160px] overflow-y-auto pr-1">
-              {keyMoments.map(({ idx, move, qualityInfo, isWhite }) => {
-                const moveNum = Math.floor(idx / 2) + 1;
+              {keyMoments.map(({ idx, move, qualityInfo }) => {
                 const isSelected = idx === currentMoveIndex;
                 return (
                   <button
@@ -1471,7 +1457,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                   >
                     <span>{qualityInfo.icon}</span>
                     <span className="font-semibold text-brand-ink">
-                      {moveNum}{isWhite ? '.' : '..'}{move.san}
+                      {getMoveLabel(idx)}
                     </span>
                     <span className={`text-[10px] lowercase ${qualityInfo.colorClass}`}>
                       ({qualityInfo.label})
@@ -1493,7 +1479,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Helper to copy FEN or PGN to clipboard
   const handleCopyText = (type: 'fen' | 'pgn') => {
     const textToCopy = type === 'fen' ? positionFen : (
-      moves.map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ''}${m.san}`).join(' ')
+      getMovesText()
     );
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy);
@@ -1640,7 +1626,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     />
                   )}
                   <title>
-                    {pt.index === -1 ? 'Start' : `Move ${Math.floor(pt.index / 2) + 1} ${pt.index % 2 === 0 ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
+                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.score > 0 ? '+' : ''}{pt.score.toFixed(1)})
                   </title>
                 </g>
               );
@@ -1699,9 +1685,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // Format move list in rows of 2 (White, Black) with badges
   const renderMoveList = () => {
     const rows = [];
-    for (let i = 0; i < moves.length; i += 2) {
-      const moveNum = Math.floor(i / 2) + 1;
-      const whiteMove = moves[i];
+    // If Black moves first, the first row has no White move
+    for (let i = isWhiteMove(0) ? 0 : -1; i < moves.length; i += 2) {
+      const moveNum = getMoveNumber(Math.max(i, 0));
+      const whiteMove = i >= 0 ? moves[i] : null;
       const blackMove = moves[i + 1];
 
       const whiteQuality = getMoveQualityInfo(i);
@@ -1711,23 +1698,27 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <div key={moveNum} className="grid grid-cols-12 gap-2 py-1.5 px-3 border-b border-brand-hairline hover:bg-brand-canvas-soft2/50 text-sm font-mono items-center">
           <span className="col-span-2 text-brand-body text-xs">{moveNum}.</span>
           
-          <button
-            onClick={() => jumpToMove(i)}
-            className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
-              currentMoveIndex === i 
-                ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
-                : 'text-brand-ink hover:bg-brand-canvas-soft2'
-            }`}
-            aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
-          >
-            <span>{whiteMove.san}</span>
-            {whiteQuality && (
-              <span 
-                className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
-                title={whiteQuality.label}
-              />
-            )}
-          </button>
+          {whiteMove ? (
+            <button
+              onClick={() => jumpToMove(i)}
+              className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
+                currentMoveIndex === i 
+                  ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
+                  : 'text-brand-ink hover:bg-brand-canvas-soft2'
+              }`}
+              aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
+            >
+              <span>{whiteMove.san}</span>
+              {whiteQuality && (
+                <span 
+                  className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
+                  title={whiteQuality.label}
+                />
+              )}
+            </button>
+          ) : (
+            <span className="col-span-5 px-2 text-brand-mute">...</span>
+          )}
 
           {blackMove ? (
             <button
@@ -2021,16 +2012,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {/* Chessboard & Eval Bar Container */}
           <div className="flex gap-2 sm:gap-4 items-stretch w-full max-w-[500px] h-auto">
             
-            {/* Vertical Evaluation Bar */}
-            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-brand-primary border border-brand-hairline overflow-hidden select-none shadow-lvl1">
+            {/* Vertical Evaluation Bar: fixed colours, because white always means White in both themes */}
+            <div className="w-5 md:w-6 shrink-0 flex flex-col justify-between py-2 relative rounded-md bg-[#262626] border border-brand-hairline overflow-hidden select-none shadow-lvl1">
               {/* White advantage fill (animating height from bottom via Framer Motion) */}
               <motion.div 
-                className="absolute bottom-0 left-0 right-0 bg-brand-on-primary" 
+                className="absolute bottom-0 left-0 right-0 bg-[#f4f4f4]" 
                 animate={{ height: `${evalPercent}%` }}
                 transition={{ type: 'spring', stiffness: 85, damping: 16 }}
               />
               {/* Numeric Evaluation text overlay (vertical) */}
-              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-brand-on-primary select-none">
+              <div className="absolute inset-x-0 top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
                 {displayEval}
               </div>
               
@@ -2066,7 +2057,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                       <span className="text-xs font-mono uppercase tracking-wider text-brand-mute">Game Over</span>
                       <h3 className="text-xl font-sans font-bold tracking-tight text-brand-ink">
                         {gameStatus === 'checkmate' && (
-                          (moves.length % 2 === 1) 
+                          isWhiteMove(moves.length - 1)
                             ? (actualPlayerColor === 'white' ? 'Victory! You Won' : 'Defeat! AI Won')
                             : (actualPlayerColor === 'black' ? 'Victory! You Won' : 'Defeat! AI Won')
                         )}
@@ -2269,7 +2260,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               {/* Gemini Key Config */}
               <div className="flex flex-col gap-2 pt-2 border-t border-brand-hairline">
                 <div className="flex justify-between items-center select-none">
-                  <span className="text-[11px] font-mono text-brand-body">Use Gemini Live API</span>
+                  <span className="text-[11px] font-mono text-brand-body">Use Gemini API</span>
                   <input 
                     type="checkbox"
                     checked={useGemini}
@@ -2818,6 +2809,35 @@ function getWittyCritique(
 // ==========================================
 // GEMINI API NARRATOR CALLER
 // ==========================================
+// Sends one prompt and returns the reply. maxOutputTokens also counts the model's thinking, so leave
+// room to spare: the prompts themselves say how long the answer should be.
+async function askGemini(prompt: string, apiKey: string, maxOutputTokens: number): Promise<string> {
+  const res = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey.trim() // in a header, so the key stays out of the address
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens }
+      })
+    }
+  );
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error?.message || `API request failed with status ${res.status}`);
+  }
+
+  const data = await res.json();
+  const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^"|"$/g, ''); // strip any quotes around the reply
+  if (!text) throw new Error('Gemini sent an empty reply');
+  return text;
+}
+
 async function generateGeminiCommentary(
   move: MoveItem,
   quality: string,
@@ -2857,39 +2877,7 @@ Please write a witty, strategic, single-sentence critique in the voice of a ${pe
 Keep it under 25 words. Do not use FEN, centipawns, or technical coordinates in the output. Just comment on the chess move itself in a highly engaging, immersive voice. Make it funny or tactical.`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: prompt
-                }
-              ]
-            }
-          ],
-          generationConfig: {
-            maxOutputTokens: 80,
-            temperature: 0.85
-          }
-        })
-      }
-    );
-
-    if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.error?.message || 'API request failed');
-    }
-
-    const data = await res.json();
-    const text = data.contents?.[0]?.parts?.[0]?.text || '';
-    return text.trim().replace(/^"|"$/g, ''); // strip any quotes around response
+    return await askGemini(prompt, apiKey, 300);
   } catch (error: any) {
     console.error("Gemini API Error:", error);
     // Fall back to local witty commentary engine on failure
