@@ -5,6 +5,7 @@ import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../util
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gradeMove, isWhiteToMove } from '../lib/grade';
+import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, unrefined } from '../lib/passes';
 
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
@@ -307,6 +308,14 @@ export default function ChessInterface() {
       });
     }
   }, [moves, loadedFenStart, evalCache]);
+
+  // Opening names download with the first move or game, not with the page
+  const [openingNames, setOpeningNames] = useState<OpeningNames | null>(null);
+  useEffect(() => {
+    if (moves.length === 0 || openingNames) return;
+    loadOpenings().then(setOpeningNames).catch((err) => console.warn('No opening names:', err));
+  }, [moves, openingNames]);
+  const opening = React.useMemo(() => (openingNames ? findOpening(moves, openingNames) : null), [moves, openingNames]);
 
   // Run the next search: quick looks first, then the deeper pass
   const gamePositions = [loadedFenStart, ...moves.map(m => m.fen)];
@@ -852,7 +861,7 @@ export default function ChessInterface() {
     };
 
     generateCommentary();
-  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
+  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
   // Load PGN
   const handleLoadPgn = (pgnStr: string) => {
@@ -1077,7 +1086,7 @@ export default function ChessInterface() {
 
   // The rules live in src/lib/grade.ts
   const getMoveQualityInfo = (index: number) =>
-    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache });
+    gradeMove(index, { moves, startFen: loadedFenStart, evalCache, bestMovesCache, bookMoves: opening?.moves });
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1736,7 +1745,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {badge}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, opening]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -2428,6 +2437,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             renderGameReview()
           ) : (
             <>
+              {opening && (
+                <p className="text-xs font-sans text-brand-body mb-3">
+                  Opening: <span className="font-semibold text-brand-ink">{opening.name}</span>
+                </p>
+              )}
               {renderMoveList()}
 
               {/* Move quality statistics */}
