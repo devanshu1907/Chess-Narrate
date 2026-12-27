@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { readInput } from '../lib/input';
 import { loadPlayer, savePlayer } from '../lib/player';
-import { unpackGame } from '../lib/share';
-import type { PgnGame } from '../lib/pgn';
+import { unpackGame, type SharedGame } from '../lib/share';
 import { ImportError, latestGames, lichessGamePgn, SITES, type ImportedGame, type Site } from '../lib/import';
 
 interface Props {
@@ -11,7 +10,7 @@ interface Props {
   initialGames: ImportedGame[]; // the saved player's latest games, if they are already here
   onPgn: (pgn: string, color?: 'white' | 'black') => Promise<string>; // returns what went wrong, or nothing
   onFen: (fen: string) => void;
-  onShared: (game: PgnGame) => void;
+  onShared: (game: SharedGame) => void;
 }
 
 const OUTCOME_COLOR = { Won: 'text-emerald-600', Lost: 'text-brand-danger', Draw: 'text-brand-body' };
@@ -43,7 +42,7 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
       } else if (input.kind === 'fen') {
         onFen(input.fen);
       } else if (input.kind === 'shared') {
-        let game: PgnGame;
+        let game: SharedGame;
         try {
           game = unpackGame(input.search);
         } catch {

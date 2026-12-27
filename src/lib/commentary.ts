@@ -1,12 +1,15 @@
-// Turns the big moments into two lines each: the caller's and the analyst's. The words are in data/lines.ts.
+// Turns the big moments into two lines each: the caller's and the analyst's. The words are in data/lines.ts,
+// and in data/fanLines.ts for commentators who cheer for one side.
 // Everything said comes from the fact sheet, the clock or the engine's scores. If a blank can't be filled,
 // the line isn't used.
 import type { Color } from 'chess.js';
+import { FANS, type LineSet } from '../data/fanLines';
 import { ANALYST, CALLER, type AnalystTopic, type CallerTopic } from '../data/lines';
 import { findBeats, type Beat, type BeatGame } from './beats';
 import { moveFacts, type AttackedPiece, type Facts, type PieceAt } from './facts';
 import { gradeMove, isWhiteToMove, winChance } from './grade';
 import { VALUE } from './moves';
+import type { Side } from './pgn';
 
 export interface Commentary extends Beat {
   caller: string;
@@ -164,7 +167,7 @@ function describe(beat: Beat, game: BeatGame) {
     ['chances', true],
   ];
   const trueOnes = <T,>(topics: [T, boolean][]) => topics.filter(([, isTrue]) => isTrue).map(([topic]) => topic);
-  return { blanks, caller: trueOnes(caller), analyst: trueOnes(analyst) };
+  return { mover, blanks, caller: trueOnes(caller), analyst: trueOnes(analyst) };
 }
 
 // Null if a blank has nothing to go in it
@@ -182,9 +185,12 @@ export function fillLine(line: string, blanks: Blanks): string | null {
 const seedOf = (game: BeatGame) =>
   [...game.moves.map(({ san }) => san).join(' ')].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 7);
 
+const NEUTRAL: LineSet = { caller: CALLER, analyst: ANALYST };
+
 // The moments of a game with what the commentators say about them. No line is used twice.
+// With a side, they are its fans: the same moments and the same facts, in other words.
 // Like findBeats, it leaves out moves the engine hasn't scored, so ask when the analysis is done.
-export function commentate(game: BeatGame): Commentary[] {
+export function commentate(game: BeatGame, side: Side | null = null): Commentary[] {
   const seed = seedOf(game);
   const used = new Set<string>();
 
@@ -204,7 +210,8 @@ export function commentate(game: BeatGame): Commentary[] {
   };
 
   return findBeats(game).map((beat) => {
-    const { blanks, caller, analyst } = describe(beat, game);
-    return { ...beat, caller: say(CALLER, caller, blanks), analyst: say(ANALYST, analyst, blanks) };
+    const { mover, blanks, caller, analyst } = describe(beat, game);
+    const lines = !side ? NEUTRAL : side[0] === mover ? FANS.ours : FANS.theirs;
+    return { ...beat, caller: say(lines.caller, caller, blanks), analyst: say(lines.analyst, analyst, blanks) };
   });
 }

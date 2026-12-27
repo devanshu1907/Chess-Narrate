@@ -8,7 +8,7 @@ import { createJudge, type Judge } from '../lib/engine';
 import { betterMove, winChance } from '../lib/grade';
 import type { useLook } from '../lib/look';
 import { targetsFrom } from '../lib/moves';
-import type { GameDetails } from '../lib/pgn';
+import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { playSound, soundFor } from '../lib/sounds';
 import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
@@ -20,7 +20,8 @@ import PromotionPicker from './PromotionPicker';
 interface Props {
   game: BeatGame; // with every score already in it
   details: GameDetails | null;
-  orientation: 'white' | 'black';
+  side: Side | null; // whose fans the commentators are
+  orientation: Side;
   look: ReturnType<typeof useLook>;
   onClose: () => void;
 }
@@ -57,11 +58,11 @@ function useSwitch(key: string) {
 
 // Replays a finished game like a live event: two commentators, a pulse that follows the tension,
 // and a stop or two where the viewer plays the move.
-export default function Broadcast({ game, details, orientation, look, onClose }: Props) {
+export default function Broadcast({ game, details, side, orientation, look, onClose }: Props) {
   const show = useMemo(() => {
-    const commentary = commentate(game);
+    const commentary = commentate(game, side);
     return { commentary, steps: buildTimeline(game, commentary), stops: findStops(commentary, game), tension: tensions(game) };
-  }, [game]);
+  }, [game, side]);
 
   const [index, setIndex] = useState(-1); // the last move played
   const [phase, setPhase] = useState<Phase>('playing');
@@ -302,13 +303,13 @@ export default function Broadcast({ game, details, orientation, look, onClose }:
       <div className="min-h-full w-full max-w-[clamp(260px,calc(100dvh-20rem),500px)] mx-auto flex flex-col justify-center gap-3 py-3">
         <div className="flex items-center justify-between gap-3 max-sm:px-3">
           <h2 className="min-w-0 truncate font-semibold">
-            {details?.white.name ?? 'White'} <span className="text-brand-body font-normal">v</span> {details?.black.name ?? 'Black'}
+            {sideName('white', details)} <span className="text-brand-body font-normal">v</span> {sideName('black', details)}
           </h2>
           <button onClick={onClose} className={quiet}>Close</button>
         </div>
 
         {phase === 'done' ? (
-          <EndCard game={game} beats={show.commentary} details={details} pieces={look.pieceSet} onReplay={restart} />
+          <EndCard game={game} beats={show.commentary} details={details} side={side} pieces={look.pieceSet} onReplay={restart} />
         ) : (
           <>
             <div
@@ -351,8 +352,11 @@ export default function Broadcast({ game, details, orientation, look, onClose }:
 
             {/* A screen reader would talk over the voices, so it only reads this out when they are off */}
             <div aria-live={voicesOn.isOn && hasVoices ? 'off' : 'polite'} className="min-h-36 max-sm:px-3 flex flex-col gap-1.5 text-base leading-snug">
-              <p className="text-sm text-brand-body font-mono">
-                {attempt ? `Your move: ${attempt.san}` : index < 0 ? 'The game begins' : moveLabel(fenAt(index - 1), game.moves[index].san)}
+              <p className="flex justify-between gap-3 text-sm text-brand-body">
+                <span className="shrink-0 font-mono">
+                  {attempt ? `Your move: ${attempt.san}` : index < 0 ? 'The game begins' : moveLabel(fenAt(index - 1), game.moves[index].san)}
+                </span>
+                {side && <span className="truncate">Cheering for {sideName(side, details)}</span>}
               </p>
               {said.caller && <p><b className="text-brand-accent">Caller</b> {said.caller}</p>}
               {said.analyst && <p><b className="text-emerald-600">Analyst</b> {said.analyst}</p>}

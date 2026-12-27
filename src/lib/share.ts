@@ -1,12 +1,17 @@
 // Puts a whole game in a web address, so a link opens it with no account and nothing stored anywhere
 import { Chess } from 'chess.js';
 import { playMove, type MoveItem } from './moves';
-import type { GameDetails, PgnGame } from './pgn';
+import type { GameDetails, PgnGame, Side } from './pgn';
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const RESULTS = { '1-0': '1', '0-1': '0', '1/2-1/2': 'h' } as const;
+const SIDES = { white: 'w', black: 'b' } as const;
 const MAX_NAME = 40;
 const START = new Chess().fen();
+
+export interface SharedGame extends PgnGame {
+  side: Side | null; // whose fans the commentators are
+}
 
 // The legal moves in an order that depends only on the position. Links already sent rely on it, so never change it.
 const choices = (chess: Chess) =>
@@ -39,7 +44,7 @@ function unpackMoves(startFen: string, packed: string): MoveItem[] {
 }
 
 // The part of the address after "?". Clock times are left out, because they would make it several times longer.
-export function packGame(startFen: string, moves: { san: string }[], details?: GameDetails | null): string {
+export function packGame(startFen: string, moves: { san: string }[], details?: GameDetails | null, side?: Side | null): string {
   const query = new URLSearchParams({ m: packMoves(startFen, moves) });
   if (startFen !== START) query.set('f', startFen.replaceAll(' ', '_'));
   if (details) {
@@ -49,11 +54,12 @@ export function packGame(startFen: string, moves: { san: string }[], details?: G
     if (details.black.rating) query.set('br', details.black.rating);
     if (details.result) query.set('r', RESULTS[details.result]);
   }
+  if (side) query.set('s', SIDES[side]);
   return query.toString();
 }
 
 // Throws if the link was cut short or changed
-export function unpackGame(search: string): PgnGame {
+export function unpackGame(search: string): SharedGame {
   const query = new URLSearchParams(search);
   const startFen = new Chess(query.get('f')?.replaceAll('_', ' ') ?? START).fen();
   const moves = unpackMoves(startFen, query.get('m') ?? '');
@@ -61,10 +67,12 @@ export function unpackGame(search: string): PgnGame {
   const rating = (key: string) => query.get(key)?.match(/^\d{1,4}$/)?.[0];
   const white = query.get('w')?.slice(0, MAX_NAME);
   const black = query.get('b')?.slice(0, MAX_NAME);
-  if (!white || !black) return { startFen, moves, details: null };
+  const side = (Object.keys(SIDES) as Side[]).find((name) => SIDES[name] === query.get('s')) ?? null;
+  if (!white || !black) return { startFen, moves, details: null, side };
   return {
     startFen,
     moves,
+    side,
     details: {
       white: { name: white, rating: rating('wr') },
       black: { name: black, rating: rating('br') },
