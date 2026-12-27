@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { gradeMove, isMoveBook, isWhiteToMove, winChance } from './grade';
+import { gradeMove, isWhiteToMove, winChance } from './grade';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 // Level 1 test position: Black to move at the very start of the game
 const BLACK_FIRST = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
 
 // Grade one move. Scores are centipawns from White's side, as the engine queue stores them.
-function grade(fen: string, san: string, before?: number, after?: number, best = '', isOnlyMove = false) {
+function grade(fen: string, san: string, before?: number, after?: number, best = '', isOnlyMove = false, bookMoves = 0) {
   const { from, to, san: played, after: fenAfter } = new Chess(fen).move(san);
   const evalCache: Record<string, number> = {};
   if (before !== undefined) evalCache[fen] = before;
@@ -17,6 +17,7 @@ function grade(fen: string, san: string, before?: number, after?: number, best =
     startFen: fen,
     evalCache,
     bestMovesCache: best ? { [fen]: best } : {},
+    bookMoves,
   });
 }
 
@@ -49,7 +50,7 @@ describe('verdict cut-offs', () => {
   // The score at which White has this chance of winning (winChance, backwards)
   const scoreFor = (chance: number) => Math.log(chance / (100 - chance)) / 0.00368208;
 
-  // a3 is a quiet move, and 1. a3 is not on the book list
+  // a3 is a quiet move
   it.each([
     [15.01, 'blunder'],
     [14.99, 'mistake'],
@@ -86,7 +87,7 @@ describe('verdict cut-offs', () => {
 
   it('puts "only move" ahead of everything but book', () => {
     expect(grade(START, 'a3', 500, 0, '', true)?.quality).toBe('only_move');
-    expect(grade(START, 'e4', 20, 20, '', true)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, 20, '', true, 1)?.quality).toBe('book');
   });
 
   it('waits for both scores', () => {
@@ -102,20 +103,18 @@ describe('verdict cut-offs', () => {
 });
 
 describe('book moves', () => {
-  it('counts listed moves only in the first ten half-moves', () => {
-    const moves = Array.from({ length: 11 }, () => ({ san: 'Nf3' }));
-    expect(isMoveBook(9, moves)).toBe(true);
-    expect(isMoveBook(10, moves)).toBe(false);
-    expect(isMoveBook(0, [{ san: 'a3' }])).toBe(false);
+  it('are the ones inside the known opening', () => {
+    expect(grade(START, 'e4', 20, 20, 'e2e4', false, 1)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, 20, 'e2e4', false, 0)?.quality).toBe('best');
   });
 
-  it('still flags a listed move that loses 5 points or more', () => {
-    expect(grade(START, 'e4', 20, -20)?.quality).toBe('book');
-    expect(grade(START, 'e4', 20, -60)?.quality).toBe('dubious');
+  it('are still flagged if they lose 5 points or more', () => {
+    expect(grade(START, 'e4', 20, -20, '', false, 1)?.quality).toBe('book');
+    expect(grade(START, 'e4', 20, -60, '', false, 1)?.quality).toBe('dubious');
   });
 
-  it('needs no engine score', () => {
-    expect(grade(START, 'e4')).toMatchObject({ quality: 'book', change: 0 });
+  it('need no engine score', () => {
+    expect(grade(START, 'e4', undefined, undefined, '', false, 1)).toMatchObject({ quality: 'book', change: 0 });
   });
 });
 
