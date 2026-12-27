@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImportError, latestGames, SITES, type ImportedGame, type Site } from '../lib/import';
+import { readInput } from '../lib/input';
+import { ImportError, latestGames, lichessGamePgn, SITES, type ImportedGame, type Site } from '../lib/import';
 
 interface Props {
   inputId: string;
-  onPick: (game: ImportedGame) => void;
+  samplePgn: string;
+  onPgn: (pgn: string, color?: 'white' | 'black') => Promise<string>; // returns what went wrong, or nothing
+  onFen: (fen: string) => void;
 }
 
 const OUTCOME_COLOR = { Won: 'text-emerald-600', Lost: 'text-brand-danger', Draw: 'text-brand-body' };
 const formatDate = (time: number) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-// Pick a site, type a username, get the latest games, tap one to open it
-export default function GameImport({ inputId, onPick }: Props) {
+// One box for a username, a game, a position or a Lichess link. A username lists the latest games to pick from.
+export default function GameImport({ inputId, samplePgn, onPgn, onFen }: Props) {
   const [site, setSite] = useState<Site>('chesscom');
-  const [username, setUsername] = useState('');
+  const [text, setText] = useState('');
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [pickedId, setPickedId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -21,22 +24,48 @@ export default function GameImport({ inputId, onPick }: Props) {
 
   useEffect(() => () => { searchRef.current++; }, []);
 
-  const search = async () => {
+  const submit = async () => {
     const id = ++searchRef.current;
-    setIsLoading(true);
-    setError('');
+    const isCurrent = () => id === searchRef.current;
+    const input = readInput(text);
     setGames([]);
     setPickedId('');
+    setError('');
+    setIsLoading(true);
     try {
-      const found = await latestGames(site, username);
-      if (id === searchRef.current) setGames(found);
+      if (input.kind === 'problem') {
+        setError(input.message);
+      } else if (input.kind === 'fen') {
+        onFen(input.fen);
+      } else if (input.kind === 'pgn') {
+        const wrong = await onPgn(input.pgn);
+        if (isCurrent()) setError(wrong);
+      } else if (input.kind === 'lichessGame') {
+        const pgn = await lichessGamePgn(input.id);
+        if (!isCurrent()) return;
+        const wrong = await onPgn(pgn, input.color);
+        if (isCurrent()) setError(wrong);
+      } else {
+        if (input.site) setSite(input.site);
+        const found = await latestGames(input.site ?? site, input.name);
+        if (isCurrent()) setGames(found);
+      }
     } catch (err) {
-      if (id !== searchRef.current) return;
-      if (!(err instanceof ImportError)) console.error('Game import failed:', err);
+      if (!isCurrent()) return;
+      if (!(err instanceof ImportError)) console.error('Opening the game failed:', err);
       setError(err instanceof ImportError ? err.message : 'Something went wrong. Try again.');
     } finally {
-      if (id === searchRef.current) setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
+  };
+
+  // Opens a listed game or the sample. Anything still loading would replace it, so that is dropped.
+  const open = async (pgn: string, color?: 'white' | 'black') => {
+    const id = ++searchRef.current;
+    setIsLoading(false);
+    setError('');
+    const wrong = await onPgn(pgn, color);
+    if (id === searchRef.current) setError(wrong);
   };
 
   // The games on screen belong to the other site, so they go, and so does a search still running there
@@ -51,54 +80,71 @@ export default function GameImport({ inputId, onPick }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="group" aria-label="Where you play" className="flex gap-2">
-        {(Object.keys(SITES) as Site[]).map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={site === option}
-            onClick={() => chooseSite(option)}
-            className={`flex-1 min-h-10 px-3 rounded-sm text-sm border transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
-              site === option
-                ? 'border-brand-accent bg-brand-accent/5 text-brand-accent font-semibold'
-                : 'border-brand-hairline text-brand-body hover:bg-brand-canvas-soft2'
-            }`}
-          >
-            {SITES[option]}
-          </button>
-        ))}
-      </div>
-
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          search();
+          submit();
         }}
         className="flex flex-col gap-3"
       >
-        <label htmlFor={inputId} className="text-xs font-mono text-brand-body select-none">
-          Your {SITES[site]} username
+        <label htmlFor={inputId} className="text-sm text-brand-body">
+          Your username, a game (PGN), a position (FEN) or a Lichess link
         </label>
+        {/* 16px text, or iPhones zoom the page in when the box is tapped */}
+        <textarea
+          id={inputId}
+          rows={2}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            if (!isLoading) submit();
+          }}
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          className="w-full bg-brand-canvas border border-brand-hairline rounded-sm px-3 py-2 text-base text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+        />
+
+        <div role="group" aria-label="Which site a username is from" className="flex items-center gap-2">
+          <span className="text-sm text-brand-body">I play on</span>
+          {(Object.keys(SITES) as Site[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={site === option}
+              onClick={() => chooseSite(option)}
+              className={`flex-1 min-h-10 px-2 rounded-sm text-sm border transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+                site === option
+                  ? 'border-brand-accent bg-brand-accent/5 text-brand-accent font-semibold'
+                  : 'border-brand-hairline text-brand-body hover:bg-brand-canvas-soft2'
+              }`}
+            >
+              {SITES[option]}
+            </button>
+          ))}
+        </div>
+
         <div className="flex gap-2">
-          {/* 16px text, or iPhones zoom the page in when the box is tapped */}
-          <input
-            id={inputId}
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="search"
-            className="flex-1 min-w-0 bg-brand-canvas border border-brand-hairline rounded-sm px-3 py-2 text-base text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
-          />
           <button
             type="submit"
             disabled={isLoading}
-            className="shrink-0 px-5 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 disabled:opacity-60 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
+            className="flex-1 px-6 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 disabled:opacity-60 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
           >
-            {isLoading ? 'Finding…' : 'Find games'}
+            {isLoading ? 'Opening…' : 'Open'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setGames([]);
+              open(samplePgn);
+            }}
+            className="px-4 py-2 rounded-pill text-sm font-semibold bg-brand-canvas text-brand-ink border border-brand-hairline hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
+          >
+            Load Sample
           </button>
         </div>
       </form>
@@ -119,7 +165,7 @@ export default function GameImport({ inputId, onPick }: Props) {
                 aria-current={game.id === pickedId ? 'true' : undefined}
                 onClick={() => {
                   setPickedId(game.id);
-                  onPick(game);
+                  open(game.pgn, game.userColor);
                 }}
                 className={`w-full min-h-11 px-3 py-2 flex items-center gap-3 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
                   game.id === pickedId ? 'bg-brand-accent/10' : 'hover:bg-brand-canvas-soft2'
