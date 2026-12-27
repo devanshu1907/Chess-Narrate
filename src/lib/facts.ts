@@ -14,6 +14,12 @@ export interface AttackedPiece extends PieceAt {
   defenders: PieceAt[]; // who could then legally take back. Cheapest first.
 }
 
+// A pattern the move made or used. Only the side that just moved gets credit, and only if it can win something.
+export type Tactic =
+  | { kind: 'fork'; by: PieceAt; targets: PieceAt[] } // targets can include the king
+  | { kind: 'pin'; by: PieceAt; pinned: PieceAt; behind: PieceAt } // the pinned piece shields a better one
+  | { kind: 'skewer'; by: PieceAt; front: PieceAt; behind: PieceAt }; // the front piece has to step aside
+
 export interface Facts {
   san: string;
   moved: PieceAt; // where it stands now, and what it is now if a pawn promoted
@@ -24,6 +30,7 @@ export interface Facts {
   isCheck: boolean;
   ending?: 'checkmate' | 'stalemate';
   attacked: AttackedPiece[]; // both colours. Kings are left out: see isCheck.
+  tactics: Tactic[];
   undefended: PieceAt[]; // both colours, attacked or not: nobody could take back here
   material: { white: number; black: number; leader: Color | null; lead: number }; // in pawns
 }
@@ -113,6 +120,102 @@ function attacksBySideToMove(chess: Chess): AttackedPiece[] {
   return [...found.values()];
 }
 
+const LINES: Partial<Record<PieceSymbol, number[][]>> = {
+  r: [[0, 1], [0, -1], [1, 0], [-1, 0]],
+  b: [[1, 1], [1, -1], [-1, 1], [-1, -1]],
+};
+LINES.q = [...LINES.r!, ...LINES.b!];
+
+const isNextTo = (a: Square, b: Square) =>
+  Math.max(Math.abs(a.charCodeAt(0) - b.charCodeAt(0)), Math.abs(Number(a[1]) - Number(b[1]))) === 1;
+
+// The first two pieces this one sees along each line, if both belong to the other side
+function linedUp(chess: Chess, by: PieceAt): { front: PieceAt; behind: PieceAt }[] {
+  return (LINES[by.type] ?? []).flatMap(([dx, dy]) => {
+    const seen: PieceAt[] = [];
+    let file = by.square.charCodeAt(0) + dx;
+    let rank = Number(by.square[1]) + dy;
+    for (; seen.length < 2 && file >= 97 && file <= 104 && rank >= 1 && rank <= 8; file += dx, rank += dy) {
+      const square = (String.fromCharCode(file) + rank) as Square;
+      if (chess.get(square)) seen.push(pieceOn(chess, square));
+    }
+    const [front, behind] = seen;
+    return behind && front.color !== by.color && behind.color !== by.color ? [{ front, behind }] : [];
+  });
+}
+
+// Forks, pins and skewers by the side that just moved. chess is the position after the move.
+function findTactics(chess: Chess, move: Move, attacked: AttackedPiece[]): Tactic[] {
+  const isMate = chess.isCheckmate(); // nothing is left to win, but a pin can be what makes it mate
+  const mover = move.color;
+  const owner = other(mover);
+  const targetOn = (square: Square) => attacked.find((target) => target.square === square);
+  // Would taking it pay, even if somebody takes back?
+  const wins = (by: PieceAt, target: AttackedPiece) => !target.defenders.length || VALUE[target.type] > VALUE[by.type];
+  // Can the other side simply win the attacking piece?
+  const isLost = (piece: PieceAt) => {
+    const target = targetOn(piece.square);
+    return !!target && target.attackers.some((attacker) => wins(attacker, target));
+  };
+
+  const tactics: Tactic[] = [];
+  const moved = pieceOn(chess, move.to);
+  const checkers = kingAttackers(chess, owner);
+  const king = pieceOn(chess, chess.findPiece({ type: 'k', color: owner })[0]);
+
+  if (!isMate && !isLost(moved)) {
+    const targets: PieceAt[] = attacked
+      .filter((target) => target.color === owner && target.type !== 'p')
+      .filter((target) => target.attackers.some(({ square }) => square === moved.square) && wins(moved, target))
+      // A piece that can take the forker back isn't trapped by it, unless it's worth more
+      .filter((target) => VALUE[target.type] > VALUE[moved.type]
+        || !targetOn(moved.square)?.attackers.some(({ square }) => square === target.square))
+      .map(({ type, color, square }) => ({ type, color, square }));
+    if (checkers.includes(moved.square)) targets.unshift(king);
+    if (targets.length > 1) tactics.push({ kind: 'fork', by: moved, targets });
+  }
+
+  const linePieces = chess.board().flat().filter((piece) => piece !== null)
+    .filter((piece) => piece.color === mover && LINES[piece.type]);
+  for (const by of linePieces) {
+    for (const { front, behind } of linedUp(chess, by)) {
+      const frontTarget = targetOn(front.square);
+
+      if (behind.type === 'k') {
+        // Pinned to the king. It matters if the piece can be won, or if it would otherwise take something.
+        const losesPiece = !!frontTarget && front.type !== 'p'
+          && frontTarget.attackers.some((attacker) => wins(attacker, frontTarget));
+        const blocked = chess.board().flat().some((piece) => piece && piece.color === mover && piece.type !== 'k'
+          && chess.attackers(piece.square, owner).includes(front.square)
+          && !targetOn(piece.square)?.attackers.some(({ square }) => square === front.square)
+          && (VALUE[piece.type] > VALUE[front.type] || !takersOn(chess, piece.square, mover, []).length));
+        const stopsCheckAnswer = checkers.some((square) => chess.attackers(square, owner).includes(front.square));
+        if (stopsCheckAnswer || (!isMate && (losesPiece || blocked))) tactics.push({ kind: 'pin', by, pinned: front, behind });
+        continue;
+      }
+
+      if (isMate || by.square !== moved.square || isLost(by) || behind.type === 'p') continue;
+      const frontMustMove = front.type === 'k' || (!!frontTarget && VALUE[front.type] > VALUE[by.type]);
+      if (!frontMustMove || VALUE[front.type] < VALUE[behind.type]) continue;
+      const winsBehind = VALUE[behind.type] > VALUE[by.type];
+      // A king next to the piece behind may step aside and still guard it
+      const staysClose = front.type === 'k' && chess.moves({ square: front.square, verbose: true })
+        .some(({ to }) => isNextTo(to, behind.square));
+      if (staysClose && !winsBehind) continue;
+      // Take the front piece away, then see whether the one behind can be won
+      const opened = new Chess(chess.fen(), { skipValidation: true });
+      opened.remove(front.square);
+      opened.remove(by.square);
+      opened.remove(behind.square);
+      opened.put({ type: by.type, color: by.color }, behind.square);
+      if (winsBehind || !opened.attackers(behind.square, owner).length) {
+        tactics.push({ kind: 'skewer', by, front, behind });
+      }
+    }
+  }
+  return tactics;
+}
+
 // Plays the move from this position and writes down what happened. Throws if the move is illegal.
 export function moveFacts(fenBefore: string, input: string | { from: string; to: string; promotion?: string }): Facts {
   const chess = new Chess(fenBefore);
@@ -143,6 +246,7 @@ export function moveFacts(fenBefore: string, input: string | { from: string; to:
     isCheck: chess.isCheck(),
     ending: chess.isCheckmate() ? 'checkmate' : chess.isStalemate() ? 'stalemate' : undefined,
     attacked,
+    tactics: findTactics(new Chess(fen), move, attacked),
     undefended,
     material: { white, black, leader: white === black ? null : white > black ? 'w' : 'b', lead: Math.abs(white - black) },
   };
