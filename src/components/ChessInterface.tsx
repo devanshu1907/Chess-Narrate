@@ -144,6 +144,7 @@ export default function ChessInterface() {
   const prevChartPathRef = useRef('');
   const evaluatingFenRef = useRef<string | null>(null);
   const discardRef = useRef(false); // true while a cancelled search still owes us its last "bestmove"
+  const newGameRef = useRef(false); // true when a game was just loaded and the engine should forget the last one
   const tempScoreRef = useRef<number>(0);
   const tempIsMateRef = useRef<boolean>(false);
   const evalTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -304,6 +305,10 @@ export default function ChessInterface() {
       tempScoreRef.current = 0;
       tempIsMateRef.current = false;
       
+      if (newGameRef.current) {
+        workerRef.current.postMessage('ucinewgame'); // clears its memory, so a reload scores the same
+        newGameRef.current = false;
+      }
       workerRef.current.postMessage(`position fen ${nextFen}`);
       workerRef.current.postMessage('go depth 10');
 
@@ -332,11 +337,12 @@ export default function ChessInterface() {
     workerRef.current.postMessage('stop');
   };
 
-  // Prioritize active FENs to evaluate immediately
+  // Evaluate a new FEN immediately. One that is already waiting or running keeps its place: the
+  // engine's scores depend on what it searched before, so clicking around must not change the order.
   const prioritizeEvaluation = (fen: string) => {
-    if (evalCache[fen] !== undefined) return;
+    if (evalCache[fen] !== undefined || evaluatingFenRef.current === fen || evalQueue.includes(fen)) return;
     
-    // Move this FEN to the front of the queue
+    // Put this FEN at the front of the queue
     setEvalQueue(prev => [fen, ...prev.filter(f => f !== fen)]);
 
     // Interrupt current evaluation if it is running and is NOT this fen
@@ -852,6 +858,7 @@ export default function ChessInterface() {
 
       // Interrupt any current evaluation
       cancelSearch();
+      newGameRef.current = true;
 
       setMoves(movesWithFen);
       setLoadedFenStart(SAMPLE_FEN);
@@ -890,6 +897,7 @@ export default function ChessInterface() {
 
       // Interrupt any current evaluation
       cancelSearch();
+      newGameRef.current = true;
 
       setMoves([]);
       setLoadedFenStart(cleanFen);
