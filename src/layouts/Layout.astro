@@ -110,10 +110,11 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 						ChessNarrate<span class="text-brand-accent">.</span>
 					</span>
 				</a>
+				<!-- Narrow phones have no room for every link. The hidden ones are also in the footer. -->
 				<nav class="flex items-center gap-3 sm:gap-4">
 					<a href="/stories" class="text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">Stories</a>
-					<a href="/about" class="text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">About</a>
-					<a href="/contact" class="text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">Contact</a>
+					<a href="/about" class="max-[350px]:hidden text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">About</a>
+					<a href="/contact" class="max-[410px]:hidden text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">Contact</a>
 					<!-- Theme Toggle Button -->
 					<button 
 						id="theme-toggle" 
