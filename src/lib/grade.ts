@@ -10,6 +10,7 @@ export interface GradedMove {
   to: string;
   fen: string; // the position after the move
   isOnlyMove?: boolean;
+  isSacrifice?: boolean;
 }
 
 export interface GradedGame {
@@ -17,6 +18,7 @@ export interface GradedGame {
   startFen: string;
   evalCache: Record<string, number>; // FEN -> centipawns, positive when White is better
   bestMovesCache: Record<string, string>; // FEN -> the engine's best move, like "e2e4"
+  gapCache?: Record<string, number>; // FEN -> how many points of winning chance the second-best move is worse
   bookMoves?: number; // how many half-moves the game stayed in a known opening (see openings.ts)
 }
 
@@ -35,8 +37,13 @@ const INACCURACY = 5;
 const SPECULATIVE = 3;
 const TINY = 1.5;
 
+// A sacrifice is brilliant only if it costs next to nothing, and the game was neither won before nor lost after
+const NEARLY_BEST = 2;
+const ALREADY_WON = 90;
+const STILL_IN_IT = 45;
+
 // Returns null while the engine still owes a score for the position before or after the move
-export function gradeMove(index: number, { moves, startFen, evalCache, bestMovesCache, bookMoves = 0 }: GradedGame) {
+export function gradeMove(index: number, { moves, startFen, evalCache, bestMovesCache, gapCache = {}, bookMoves = 0 }: GradedGame) {
   if (index < 0 || index >= moves.length) return null;
   const move = moves[index];
   const fen_curr = move.fen;
@@ -52,12 +59,18 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
   const lost = !scored ? 0 : (isWhite ? 1 : -1) * (winChance(score_prev) - winChance(score_curr));
 
   const bestMove = bestMovesCache[fen_prev];
-  const isBestMove = bestMove === (move.from + move.to);
+  const isBestMove = bestMove?.slice(0, 4) === (move.from + move.to);
   // Even the engine's first choice can be an error: a quick search may only see the problem a move later
   const isError = lost >= INACCURACY;
 
-  // A known opening can still hold a bad move, so a costly one gets its real verdict
-  if (index < bookMoves && !isError) {
+  const moverChance = (score: number) => (isWhite ? winChance(score) : 100 - winChance(score));
+  const isBrilliant = scored && !move.isOnlyMove && !!move.isSacrifice
+    && (isBestMove ? !isError : lost <= NEARLY_BEST)
+    && moverChance(score_prev) < ALREADY_WON
+    && moverChance(score_curr) >= STILL_IN_IT;
+
+  // A known opening can still hold a bad move or a brilliant one, so those get their real verdict
+  if (index < bookMoves && !isError && !isBrilliant) {
     return {
       quality: 'book' as const,
       label: 'Book Move',
@@ -71,6 +84,8 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
 
   if (!scored) return null;
 
+  // Every other move would have been a blunder. Checkmate speaks for itself.
+  const isOnlyGoodMove = isBestMove && !move.san.includes('#') && (gapCache[fen_prev] ?? 0) >= BLUNDER;
   const isCapture = move.san.includes('x');
   const isCheck = move.san.includes('+') || move.san.includes('#');
 
@@ -86,8 +101,7 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
     colorClass = 'text-slate-400 font-semibold';
     badgeColor = 'bg-slate-400';
     icon = '□';
-  } else if (isBestMove && (change >= 100 || (isCapture && change >= 50))) {
-    // Brilliant move: top recommendation + substantial improvement or capture sacrifice
+  } else if (isBrilliant) {
     quality = 'brilliant';
     label = 'Brilliant';
     colorClass = 'text-[#26c6da] font-extrabold';
@@ -111,6 +125,12 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
     colorClass = 'text-[#ab47bc] font-semibold';
     badgeColor = 'bg-[#ab47bc]';
     icon = '?!';
+  } else if (isOnlyGoodMove) {
+    quality = 'only_move';
+    label = 'Only Move';
+    colorClass = 'text-slate-400 font-semibold';
+    badgeColor = 'bg-slate-400';
+    icon = '□';
   } else if (!isBestMove && (isCheck || isCapture) && lost >= SPECULATIVE) {
     // Interesting: speculative move (check or capture) with some drop but complex
     quality = 'interesting';

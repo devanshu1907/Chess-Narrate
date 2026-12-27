@@ -99,11 +99,11 @@ import { STORIES } from '../data/stories';
 					Each move gets a rating based on how much it changed your winning chances, a number from 0 to 100 worked out from the engine's score. These are some of them:
 				</p>
 				<ul class="list-disc list-inside flex flex-col gap-1.5 pl-2 text-xs font-mono text-brand-body">
-					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: The engine's first choice, and the score jumps by at least 1.00 pawns (0.50 for a capture).</li>
+					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: A real sacrifice that is the best move or close to it, in a game that wasn't already won. These are rare.</li>
 					<li><strong class="text-emerald-500">Best Move (!)</strong>: The engine's first choice, or a move that doesn't lower your winning chances. A first choice that turns out to lose 5 points or more is still marked down.</li>
 					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Not the first choice, but it costs you 1.5 points of winning chances or less.</li>
 					<li><strong class="text-emerald-600">Good Move (!)</strong>: A small slip that costs you less than 5 points.</li>
-					<li><strong class="text-slate-400">Only Move (□)</strong>: The only legal move in the position.</li>
+					<li><strong class="text-slate-400">Only Move (□)</strong>: The only legal move, or the only one that wasn't a blunder.</li>
 					<li><strong class="text-[#78909c]">Unclear (∞)</strong>: The game is close to level and the move hardly changed the score.</li>
 					<li><strong class="text-[#ab47bc]">Inaccuracy (?!)</strong>: Costs you 5 to 10 points.</li>
 					<li><strong class="text-amber-500">Mistake (?)</strong>: Costs you 10 to 15 points.</li>

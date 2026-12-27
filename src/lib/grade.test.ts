@@ -29,7 +29,7 @@ describe('the side that moved', () => {
 
   it('reads the same swing the other way round for White', () => {
     expect(isWhiteToMove(START)).toBe(true);
-    expect(grade(START, 'a3', 30, 800, 'a2a3')).toMatchObject({ quality: 'brilliant', change: 7.7 });
+    expect(grade(START, 'a3', 30, 800, 'a2a3')).toMatchObject({ quality: 'best', change: 7.7 });
     expect(grade(START, 'a3', 30, -740)).toMatchObject({ quality: 'blunder', change: -7.7 });
   });
 
@@ -144,5 +144,48 @@ describe('winning chances', () => {
       return ['dubious', 'mistake', 'blunder'].includes(verdict.quality) ? [`${m.san}: ${verdict.label}`] : [];
     });
     expect(flagged).toEqual(['Nxd5: Inaccuracy', 'Ne7: Mistake', 'Bg5: Blunder']);
+  });
+});
+
+describe('brilliant and only moves', () => {
+  // Black to move could take the knight on f7 for the pawn it won
+  const SAC = 'r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6';
+  const after = new Chess(SAC).move('Nxf7').after;
+
+  const verdict = (before: number, score: number, { best = 'g5f7', isSacrifice = true, gap = 0, bookMoves = 0 } = {}) =>
+    gradeMove(0, {
+      moves: [{ san: 'Nxf7', from: 'g5', to: 'f7', fen: after, isSacrifice }],
+      startFen: SAC,
+      evalCache: { [SAC]: before, [after]: score },
+      bestMovesCache: { [SAC]: best },
+      gapCache: { [SAC]: gap },
+      bookMoves,
+    })?.quality;
+
+  it('needs a real sacrifice', () => {
+    expect(verdict(90, 90)).toBe('brilliant');
+    expect(verdict(90, 90, { isSacrifice: false })).toBe('best');
+  });
+
+  it('needs the best move, or one that costs next to nothing', () => {
+    expect(verdict(90, 75, { best: 'd2d4' })).toBe('brilliant');
+    expect(verdict(90, 60, { best: 'd2d4' })).not.toBe('brilliant');
+    expect(verdict(90, -200)).toBe('blunder');
+  });
+
+  it('is not for games already won or lost', () => {
+    expect(verdict(900, 900)).toBe('best');
+    expect(verdict(-300, -300)).toBe('best');
+  });
+
+  it('shows even inside a known opening', () => {
+    expect(verdict(90, 90, { bookMoves: 1 })).toBe('brilliant');
+    expect(verdict(90, 90, { bookMoves: 1, isSacrifice: false })).toBe('book');
+  });
+
+  it('calls it the only move when the next best would be a blunder', () => {
+    expect(verdict(90, 90, { isSacrifice: false, gap: 15 })).toBe('only_move');
+    expect(verdict(90, 90, { isSacrifice: false, gap: 14 })).toBe('best');
+    expect(verdict(90, 90, { isSacrifice: false, gap: 15, best: 'd2d4' })).toBe('unclear');
   });
 });

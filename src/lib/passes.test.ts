@@ -1,25 +1,30 @@
 import { expect, it } from 'vitest';
-import { DEEP_DEPTH, QUICK_DEPTH, nextSearch, unrefined } from './passes';
+import { DEEP_DEPTH, QUICK_DEPTH, nextSearch, uncompared, unrefined } from './passes';
 
 const game = ['start', 'a', 'b'];
 const scores = { start: 30, a: 20, b: 10 };
-const quick = { start: QUICK_DEPTH, a: QUICK_DEPTH, b: QUICK_DEPTH };
 
-it('finishes the quick pass before going deeper', () => {
-  expect(nextSearch(['b'], game, { start: 30, a: 20 }, quick)).toEqual({ fen: 'b', depth: QUICK_DEPTH });
+it('finishes each pass before starting the next', () => {
+  expect(nextSearch(['b'], ['start'], ['a'])).toEqual({ fen: 'b', depth: QUICK_DEPTH, lines: 1 });
+  expect(nextSearch([], ['start'], ['a'])).toEqual({ fen: 'start', depth: DEEP_DEPTH, lines: 1 });
+  expect(nextSearch([], [], ['a'])).toEqual({ fen: 'a', depth: QUICK_DEPTH, lines: 2 });
+  expect(nextSearch([], [], [])).toBeNull();
 });
 
-it('then goes through the game again in the same order', () => {
-  expect(nextSearch([], game, scores, quick)).toEqual({ fen: 'start', depth: DEEP_DEPTH });
-  expect(nextSearch([], game, scores, { ...quick, start: DEEP_DEPTH })).toEqual({ fen: 'a', depth: DEEP_DEPTH });
+it('goes deeper in game order, once per position, and only after its quick look', () => {
+  expect(unrefined(game, scores, {})).toEqual(game);
+  expect(unrefined(game, scores, { start: DEEP_DEPTH, a: QUICK_DEPTH })).toEqual(['a', 'b']);
+  expect(unrefined(['a', 'b', 'a'], scores, {})).toEqual(['a', 'b']);
+  expect(unrefined(game, {}, {})).toEqual([]);
 });
 
-it('stops when every position has a deep score', () => {
-  const deep = { start: DEEP_DEPTH, a: DEEP_DEPTH, b: DEEP_DEPTH };
-  expect(nextSearch([], game, scores, deep)).toBeNull();
-});
-
-it('does not go deeper on a position without a quick score, and counts a repeated one once', () => {
-  expect(nextSearch([], game, {}, {})).toBeNull();
-  expect(unrefined(['a', 'b', 'a'], scores, quick)).toEqual(['a', 'b']);
+it("compares moves only where the player found the engine's best one", () => {
+  const moves = [
+    { from: 'e2', to: 'e4', fen: 'a' },
+    { from: 'e7', to: 'e5', fen: 'b' },
+    { from: 'g1', to: 'f3', fen: 'c', isOnlyMove: true },
+  ];
+  const best = { start: 'e2e4', a: 'c7c5', b: 'g1f3' };
+  expect(uncompared('start', moves, best, {})).toEqual(['start']);
+  expect(uncompared('start', moves, best, { start: 3 })).toEqual([]);
 });
