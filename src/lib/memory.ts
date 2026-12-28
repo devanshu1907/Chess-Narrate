@@ -5,11 +5,12 @@ import type { MemoryTopic } from '../data/memoryLines';
 import { isShortOfTime, startClockOf, type BeatGame } from './beats';
 import { findLoose } from './commentary';
 import { moveFacts } from './facts';
-import { ERRORS, gradeMove, isWhiteToMove } from './grade';
+import { ERRORS, gradeMove, isWhiteToMove, winChance } from './grade';
 import type { ImportedGame } from './import';
-import type { Side } from './pgn';
+import type { GameDetails, Side } from './pgn';
+import { packGame } from './share';
 
-export type PlayedGame = Pick<ImportedGame, 'id' | 'player' | 'userColor' | 'outcome' | 'endedAt'>;
+export type PlayedGame = Pick<ImportedGame, 'id' | 'player' | 'userColor' | 'opponent' | 'opponentRating' | 'outcome' | 'endedAt'>;
 
 // A piece that an error left to be taken, like the knight on f6
 interface Hanging {
@@ -23,6 +24,11 @@ export interface Summary {
   side: Side;
   outcome: ImportedGame['outcome'];
   endedAt: number; // milliseconds
+  opponent: string;
+  opponentRating?: number;
+  lowest: number; // the player's winning chances at their worst and best, from 1 to 99
+  highest: number;
+  link: string; // opens the game on this site
   opening?: string; // only the family, like "Sicilian Defense"
   hanging: Hanging[];
   shortOfTime: boolean;
@@ -52,7 +58,9 @@ const OUTCOMES = ['Won', 'Lost', 'Draw'];
 const isSummary = (saved: Summary | null) =>
   !!saved && [saved.id, saved.player].every((text) => typeof text === 'string')
   && ['white', 'black'].includes(saved.side) && OUTCOMES.includes(saved.outcome)
-  && Number.isFinite(saved.endedAt) && typeof saved.shortOfTime === 'boolean'
+  && typeof saved.opponent === 'string' && /^\/g\/\?/.test(saved.link)
+  && [saved.endedAt, saved.lowest, saved.highest].every(Number.isFinite)
+  && (saved.opponentRating === undefined || Number.isFinite(saved.opponentRating)) && typeof saved.shortOfTime === 'boolean'
   && (saved.opening === undefined || typeof saved.opening === 'string')
   && Array.isArray(saved.hanging)
   && saved.hanging.every((hanging) => PIECES.includes(hanging?.piece) && /^[a-h][1-8]$/.test(hanging.square));
@@ -95,10 +103,17 @@ function look(game: BeatGame, side: Side) {
 const familyOf = (opening?: string) => opening?.split(':')[0];
 
 // Needs every score, so ask when the analysis is done
-export function summarise(game: BeatGame, { id, player, userColor, outcome, endedAt }: PlayedGame, opening?: string): Summary {
+export function summarise(game: BeatGame, played: PlayedGame, opening?: string, details: GameDetails | null = null): Summary {
+  const { id, player, userColor, opponent, opponentRating, outcome, endedAt } = played;
   const { hanging, shortAt } = look(game, userColor);
+  const chances = [game.startFen, ...game.moves.map(({ fen }) => fen)].map((fen) => {
+    const white = winChance(game.evalCache[fen]);
+    return Math.min(99, Math.max(1, Math.round(userColor === 'white' ? white : 100 - white)));
+  });
   return {
-    id, player, side: userColor, outcome, endedAt, opening: familyOf(opening),
+    id, player, side: userColor, outcome, endedAt, opponent, opponentRating, opening: familyOf(opening),
+    lowest: Math.min(...chances), highest: Math.max(...chances),
+    link: `/g/?${packGame(game.startFen, game.moves, details, userColor)}`,
     hanging: hanging.map(({ piece, square }) => ({ piece, square })), shortOfTime: shortAt !== undefined,
   };
 }
@@ -108,6 +123,9 @@ export function remember(summary: Summary) {
   const others = load().filter(({ id, player }) => id !== summary.id || player !== summary.player);
   save([...others, summary].sort((a, b) => a.endedAt - b.endedAt).slice(-MAX_GAMES));
 }
+
+// Oldest first
+export const rememberedGames = () => load().sort((a, b) => a.endedAt - b.endedAt);
 
 export const forgetGames = (player: string) => save(load().filter((summary) => summary.player !== player));
 

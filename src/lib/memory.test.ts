@@ -12,9 +12,9 @@ import { STYLES } from './styleList';
 const NOW = new Date(2026, 11, 28, 12).getTime();
 const DAY = 86_400_000;
 const played = (id: string, daysAgo: number, userColor: Side = 'black', player = 'lichess:anna'): PlayedGame =>
-  ({ id, player, userColor, outcome: 'Lost', endedAt: NOW - daysAgo * DAY });
+  ({ id, player, userColor, opponent: 'Ben', outcome: 'Lost', endedAt: NOW - daysAgo * DAY });
 const summary = (id: string, daysAgo: number, rest: Partial<Summary> = {}): Summary =>
-  ({ id, player: 'lichess:anna', side: 'black', outcome: 'Lost', endedAt: NOW - daysAgo * DAY, hanging: [], shortOfTime: false, ...rest });
+  ({ id, player: 'lichess:anna', side: 'black', outcome: 'Lost', endedAt: NOW - daysAgo * DAY, opponent: 'Ben', lowest: 20, highest: 60, link: '/g/?m=a', hanging: [], shortOfTime: false, ...rest });
 
 let stored: Record<string, string>;
 beforeEach(() => {

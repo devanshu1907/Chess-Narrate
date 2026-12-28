@@ -1360,7 +1360,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   useEffect(() => {
     if (!canBroadcast || !played) return;
     loadMemory()
-      .then(({ remember, summarise }) => remember(summarise(currentGame, played, opening?.name)))
+      .then(({ remember, summarise }) => remember(summarise(currentGame, played, opening?.name, currentDetails)))
       .catch((error) => console.warn('Could not remember the game:', error));
   }, [canBroadcast, played, opening]);
 
@@ -2278,6 +2278,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               }}
             />
           )}
+          {player && <a href="/season" className="py-1 text-sm text-brand-accent underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs">See your season</a>}
           <button
             onClick={() => {
               markGamesSeen();
