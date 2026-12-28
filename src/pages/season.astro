@@ -1,0 +1,21 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Season from '../components/Season';
+---
+
+<Layout
+	title="Your Chess Season | ChessNarrate"
+	description="Your last 20 chess games as a story: the best win, the comeback, and the opening that keeps beating you. Every claim links to the game that proves it."
+>
+	<section class="max-w-3xl mx-auto flex flex-col gap-8 py-4">
+		<div class="flex flex-col gap-3">
+			<h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-brand-ink">Your season</h1>
+			<p class="text-brand-body text-base leading-relaxed">
+				Your last 20 games as a story. It is put together in your browser, from the games you analyzed here.
+			</p>
+		</div>
+		<Season client:only="react">
+			<p slot="fallback" class="text-base text-brand-body">Looking through your games…</p>
+		</Season>
+	</section>
+</Layout>
