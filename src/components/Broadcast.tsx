@@ -18,7 +18,7 @@ import { CLASSIC, type Style } from '../lib/style';
 import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
 import { hush as hushBrowser, loadVoices, speak, unlockVoices, type Speaker } from '../lib/voices';
-import { askLine, findStops, isRight, judgeAttempt, verdictLine, type Attempt } from '../lib/yourMove';
+import { askLine, betterAnswer, findStops, isRight, judgeAttempt, verdictLine, type Attempt } from '../lib/yourMove';
 import ClipMaker from './ClipMaker';
 import EndCard from './EndCard';
 import PromotionPicker from './PromotionPicker';
@@ -39,6 +39,7 @@ type Phase = 'playing' | 'paused' | 'yourMove' | 'judging' | 'missed' | 'done';
 
 const NOTHING_SAID = { caller: '', analyst: '' };
 const POLISH_TIME = 4000; // how long the first voices wait for fresher words
+const TAKE_IT_IN = 600; // after the better move is named
 const LAST_LOOK = 1200; // at the final position, before the end card
 
 const hush = () => {
@@ -83,6 +84,7 @@ export default function Broadcast({ game, details, side, style, memories, orient
   const [phase, setPhase] = useState<Phase>('playing');
   const [said, setSaid] = useState(NOTHING_SAID);
   const [attempt, setAttempt] = useState<Attempt | null>(null); // the viewer's move, while it is on the board
+  const [answer, setAnswer] = useState<{ at: number; from: string; to: string } | null>(null); // the better move, shown before move number at is played
   const [selected, setSelected] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<{ from: string; to: string } | null>(null);
   const [isMakingClip, setIsMakingClip] = useState(false);
@@ -215,15 +217,36 @@ export default function Broadcast({ game, details, side, style, memories, orient
     unlockVoices();
     answeredRef.current.clear();
     setIndex(-1);
+    setAnswer(null);
     setSaid(NOTHING_SAID);
     play(0);
   };
 
-  // Past the stop, whether they found it or not
+  // Past a stop where they found a good move
   const carryOn = (keepAttempt = false) => {
     hush();
     answeredRef.current.add(nextRef.current);
     play(nextRef.current, keepAttempt);
+  };
+
+  // Past a stop they missed or skipped. The game's own move is often the mistake, so they hear the better one first.
+  const showAnswer = async () => {
+    const at = nextRef.current;
+    const better = betterAnswer(game, at, style);
+    if (!better) return carryOn();
+    const run = ++runRef.current;
+    hush();
+    answeredRef.current.add(at);
+    setAttempt(null);
+    setSelected(null);
+    setPromoting(null);
+    setAnswer({ at, from: better.from, to: better.to });
+    setSaid(NOTHING_SAID);
+    setPhase('playing');
+    await talk('analyst', better.line, run);
+    if (run !== runRef.current) return;
+    await wait(TAKE_IT_IN);
+    if (run === runRef.current) play(at);
   };
 
   const tryAgain = () => {
@@ -311,7 +334,10 @@ export default function Broadcast({ game, details, side, style, memories, orient
   const targets = (isMyTurn && selected && targetsFrom(position, selected)) || {};
   const lastMove = attempt ?? game.moves[index];
   // Not while the viewer is thinking: an arrow for the last move would look like a hint for theirs
-  const better = !isMyTurn && !attempt && show.steps[index]?.moment ? betterMove(index, game) : null;
+  const better = isMyTurn || attempt ? null
+    : answer?.at === index + 1 ? answer
+    : answeredRef.current.has(index + 1) ? null // after a stop, an arrow for the move before it would pass for the answer
+    : show.steps[index]?.moment ? betterMove(index, game) : null;
   const whiteChance = winChance(game.evalCache[fenAt(index)] ?? 0);
 
   const tapSquare = (square: string) => {
@@ -436,11 +462,11 @@ export default function Broadcast({ game, details, side, style, memories, orient
             <div className="flex flex-wrap items-center gap-2 max-sm:px-3">
               {phase === 'playing' && <button onClick={pause} className={main}>Pause</button>}
               {phase === 'paused' && <button onClick={resume} className={main}>Play</button>}
-              {phase === 'yourMove' && <button onClick={() => carryOn()} className={main}>Show me</button>}
+              {phase === 'yourMove' && <button onClick={showAnswer} className={main}>Show me</button>}
               {phase === 'missed' && (
                 <>
                   <button onClick={tryAgain} className={main}>Try again</button>
-                  <button onClick={() => carryOn()} className={quiet}>Carry on</button>
+                  <button onClick={showAnswer} className={quiet}>Carry on</button>
                 </>
               )}
               <span className="ml-auto flex gap-2">

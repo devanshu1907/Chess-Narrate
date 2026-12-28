@@ -2,7 +2,7 @@
 import { Chess } from 'chess.js';
 import { playMove, type MoveItem } from './moves';
 import type { GameDetails, PgnGame, Side } from './pgn';
-import { MAX_NAME, packBoard, SIDES, type Played } from './preview';
+import { MAX_NAME, packBoard, SIDES, unpackBoard, type Played } from './preview';
 import { CLASSIC_ID } from './styleId';
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -95,4 +95,13 @@ export function shareLink(
   style?: string,
 ): string {
   return `${origin}/g/?${packGame(startFen, moves, details, side, style)}&p=${packBoard(startFen, moves, turningPoint)}`;
+}
+
+// What the board shows before a shared game is played: the turning point if the link holds it, or else the middle of
+// the game. Not the end, which would give it away.
+export function greetingFen({ startFen, moves }: PgnGame, search: string): string {
+  const packed = new URLSearchParams(search).get('p');
+  const placement = unpackBoard(packed)?.toMove ? packed!.split('.')[0].replaceAll('-', '/') : null;
+  const positions = [startFen, ...moves.map(({ fen }) => fen)];
+  return positions.find((fen) => fen.split(' ')[0] === placement) ?? positions[Math.floor(moves.length / 2)];
 }

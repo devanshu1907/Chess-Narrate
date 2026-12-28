@@ -13,7 +13,7 @@ import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
-import { askMaia } from '../lib/maia';
+import { askMaia, loadMaia } from '../lib/maia';
 import { recordingFormat } from '../lib/recording';
 import { maiaFor, whereItWentWrong, whoTriesAgain } from '../lib/secondChance';
 import { playerId, type ImportedGame } from '../lib/import';
@@ -28,9 +28,9 @@ import Showcase from './Showcase';
 import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
-import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
+import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
-import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
+import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
 import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality } from '../data/narratorLines';
@@ -39,7 +39,8 @@ import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
-import { shareLink, unpackGame, type SharedGame } from '../lib/share';
+import { copyText, hasShareMenu, sendLink } from '../lib/sendLink';
+import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
 const loadBroadcast = () => import('./Broadcast');
@@ -75,7 +76,7 @@ const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
-export const HEADLINE = 'Paste your chess game and get a comment on every move.';
+export const HEADLINE = 'Two commentators call your own chess game like a world final.';
 
 interface Props {
   styles: StyleInfo[]; // the ways to tell a game, for the menu
@@ -88,12 +89,26 @@ interface SecondChance {
   side: Side;
   from: number; // the half-move that went wrong
   rating: number; // which Maia
+  before: MoveItem[]; // the moves up to there. They're on the board until the visitor makes theirs.
 }
 
 export default function ChessInterface({ styles, isSharedGame = false }: Props) {
   const look = useLook();
-  const [hasStarted, setHasStarted] = useState(isSharedGame);
-  const [linkError, setLinkError] = useState('');
+  const [hasStarted, setHasStarted] = useState(false);
+  // The game in the page's address, until the visitor asks for the full board. Null if the link is broken.
+  const [greeting, setGreeting] = useState(() => {
+    if (!isSharedGame) return null;
+    try {
+      const { search } = window.location;
+      const game = unpackGame(search);
+      return { game, fen: greetingFen(game, search) };
+    } catch {
+      return null;
+    }
+  });
+  const isLinkBroken = useState(isSharedGame && !greeting)[0];
+  const [hasOpened, setHasOpened] = useState(false); // a game or a position. Until then, phones show the box above the board.
+  const [boardCalls, setBoardCalls] = useState(0); // goes up when the board should come into view
   const [player, setPlayer] = useState(() => (isSharedGame ? null : loadPlayer())); // someone to welcome back
   const [playerGames, setPlayerGames] = useState<ImportedGame[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -148,11 +163,13 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // The game being broadcast, as it was when it started
   const [broadcast, setBroadcast] = useState<Show | null>(null);
+  const [wanted, setWanted] = useState<MoveItem[] | null>(null); // the game whose broadcast starts as soon as it's ready. It lapses when the moves change.
   const [radio, setRadio] = useState<Show | null>(null);
   const [danger, setDanger] = useState<{ game: BeatGame; side: Side } | null>(null); // the game played as Danger Sense
   const [isRecording, setIsRecording] = useState(false); // the visitor's own voice over the game
   const [secondChance, setSecondChance] = useState<SecondChance | null>(null); // a lost game being finished against Maia
   const [maiaFailed, setMaiaFailed] = useState(false);
+  const [loadedMaia, setLoadedMaia] = useState<number | null>(null); // the rating of the one that is ready to play
   const maiaRef = useRef(0); // goes up when a new move is asked for or the game is left, so a late answer is ignored
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
   const [styleId, setStyleId] = useState(() =>
@@ -456,8 +473,10 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     try {
       // Nobody answers at once
       const [move] = await Promise.all([askMaia(rating, fens), new Promise((resolve) => setTimeout(resolve, 900))]);
+      setLoadedMaia(rating);
       if (request === maiaRef.current) handleAiBestMoveRef.current(move);
     } catch (error) {
+      setLoadedMaia(null);
       if (request !== maiaRef.current) return;
       console.warn('Maia could not move:', error);
       setMaiaFailed(true);
@@ -799,10 +818,23 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     window.speechSynthesis.speak(utterance);
   };
 
+  // A second chance whose first move is still to be found
+  const isBeforeTry = gameMode === 'play' && !!secondChance && moves === secondChance.before;
+  const lastTime = secondChance
+    ? moveLabel(secondChance.before.at(-1)?.fen ?? secondChance.game.startFen, secondChance.game.moves[secondChance.from].san) : '';
+  const isMaiaLoading = !!secondChance && loadedMaia !== secondChance.rating;
+
   // Trigger narration logic when current position changes
   useEffect(() => {
     const activeFen = currentMoveIndex === -1 ? loadedFenStart : moves[currentMoveIndex]?.fen;
     if (!activeFen) return;
+
+    // Nothing about the opponent's last move, which would give away what to look for
+    if (isBeforeTry) {
+      narrationIdRef.current++;
+      setNarratorText(`Second chance. Last time it was ${lastTime}. Find something better.`);
+      return;
+    }
 
     // Check if settings or FEN changed to prevent redundant commentary triggers
     const settingsChanged = lastSettingsRef.current.personality !== narratorPersonality || lastSettingsRef.current.useGemini !== useGemini;
@@ -887,13 +919,14 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     };
 
     generateCommentary();
-  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
+  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak, isBeforeTry, lastTime]);
 
-  // On phones the box and its list are far below the board
-  const showBoard = () => {
+  // On phones the box and its list can be far below the board. It waits for the new layout, where the board may have moved.
+  const showBoard = () => setBoardCalls((calls) => calls + 1);
+  useEffect(() => {
     const board = document.getElementById('board');
-    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
-  };
+    if (boardCalls && board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
+  }, [boardCalls]);
 
   // Opens a game, seen and told from one side if a side is given
   const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black', played?: PlayedGame) => {
@@ -908,6 +941,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     cancelSearch();
     newGameRef.current = true;
 
+    setHasOpened(true);
     if (color) setBoardOrientation(color);
     setFanSide(color ?? null);
     setMoves(loadedMoves);
@@ -954,13 +988,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Open the game in the page's address
   useEffect(() => {
-    if (!isSharedGame) return;
-    try {
-      openShared(unpackGame(window.location.search));
-    } catch {
-      setHasStarted(false);
-      setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
-    }
+    if (greeting) openShared(greeting.game);
   }, []);
 
   // Set up a position that readInput has checked
@@ -972,6 +1000,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     cancelSearch();
     newGameRef.current = true;
 
+    setHasOpened(true);
     setMoves([]);
     setLoadedGame(null);
     setFanSide(null);
@@ -1034,12 +1063,14 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   };
 
   // Back to the position before the move that went wrong, with the moves up to there still in the list
-  const startSecondChance = (chance: SecondChance) => {
+  const startSecondChance = (chance: Omit<SecondChance, 'before'>) => {
     const before = chance.game.moves.slice(0, chance.from);
     loadIdRef.current++;
     setIsPlaying(false);
-    setSecondChance({ ...chance }); // a new object, so starting over forgets an answer on its way
+    setSecondChance({ ...chance, before }); // a new object, so starting over forgets an answer on its way
     setMaiaFailed(false);
+    // If it can't be fetched yet, the first move tries again and says so
+    loadMaia(chance.rating).then(() => setLoadedMaia(chance.rating), () => {});
     setGameMode('play');
     setGameStatus('active');
     setIsAiThinking(false);
@@ -1078,6 +1109,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Jump to specific index in moves history
   const jumpToMove = (index: number) => {
+    if (greeting) return; // the board on screen isn't this one
     if (isAiThinking) return; // its reply belongs to the position on the board now
     setIsPlaying(false);
     if (index < -1 || index >= moves.length) return;
@@ -1095,7 +1127,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     back: () => jumpToMove(currentMoveIndex - 1),
     forward: () => jumpToMove(currentMoveIndex + 1),
     flip: flipBoard,
-    play: moves.length > 0 ? () => setIsPlaying(!isPlaying) : undefined,
+    play: moves.length > 0 && !greeting ? () => setIsPlaying(!isPlaying) : undefined,
   });
 
   // Tap a piece to see its moves, then tap where it should go
@@ -1163,7 +1195,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // The rules live in src/lib/grade.ts
   const gradedGame = { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves };
   const getMoveQualityInfo = (index: number) => gradeMove(index, gradedGame);
-  const better = betterMove(currentMoveIndex, gradedGame);
+  const better = isBeforeTry ? null : betterMove(currentMoveIndex, gradedGame);
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1474,6 +1506,31 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   const currentShow = { game: currentGame, details: currentDetails, side: fanSide };
 
+  // How ready the broadcast is, in percent
+  const readiness = canBroadcast ? 100
+    : Math.min(99, Math.floor(100 * progressOf(loadedFenStart, moves, { evalCache, depthCache, bestMovesCache, gapCache })));
+  const isWaiting = wanted === moves;
+
+  const watchBroadcast = () => {
+    if (canBroadcast) {
+      startShow(setBroadcast, currentShow, styleId, recallGames());
+      return;
+    }
+    unlockVoices(); // it has to happen during this tap
+    setStyleError('');
+    setWanted(moves);
+    // So nothing is left to download when the scores are in
+    loadBroadcast().catch(() => {});
+    loadStyle(styleId).catch(() => {});
+  };
+
+  // Asked for early, so it starts by itself
+  useEffect(() => {
+    if (!isWaiting || !canBroadcast || gameMode !== 'analysis') return;
+    setWanted(null);
+    watchBroadcast();
+  }, [isWaiting, canBroadcast, gameMode]);
+
   const chooseStyle = (id: string) => {
     setStyleId(id);
     saveChoice(STYLE_KEY, id);
@@ -1481,18 +1538,15 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     loadStyle(id).catch(() => {}); // it tries again when the show starts
   };
 
-  // Helper to copy FEN or PGN to clipboard
-  const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
-    const textToCopy = type === 'fen' ? positionFen
-      : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
-        canBroadcast ? turningPoint(gradedGame)?.index : undefined, styleId);
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(textToCopy).then(() => {
-        setCopiedText(type);
-        setTimeout(() => setCopiedText(null), 2000);
-      }, () => window.prompt('Copy this:', textToCopy)); // the browser wouldn't let us copy
-    }
+  // Copies the FEN or PGN, and sends the link
+  const handleCopyText = async (type: 'fen' | 'pgn' | 'link') => {
+    const isCopied = type === 'link'
+      ? await sendLink(shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
+        canBroadcast ? turningPoint(gradedGame)?.index : undefined, styleId))
+      : await copyText(type === 'fen' ? positionFen : getMovesText());
+    if (!isCopied) return;
+    setCopiedText(type);
+    setTimeout(() => setCopiedText(null), 2000);
   };
 
   // Highlight squares from the last move based on move quality
@@ -1507,7 +1561,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       }
     };
     
-    const qualityInfo = getMoveQualityInfo(currentMoveIndex);
+    const qualityInfo = isBeforeTry ? null : getMoveQualityInfo(currentMoveIndex);
     if (qualityInfo) {
       const highlightColors: Record<string, string> = {
         book: 'rgba(139, 90, 43, 0.25)',
@@ -1802,7 +1856,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     const isDestination = currentMove && currentMove.to === square;
     
     let badge = null;
-    if (isDestination) {
+    if (isDestination && !isBeforeTry) {
       const qualityInfo = getMoveQualityInfo(currentMoveIndex);
       if (qualityInfo && qualityInfo.icon && qualityInfo.badgeColor) {
         badge = (
@@ -1832,7 +1886,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         )}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets, isBeforeTry]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1931,7 +1985,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </AnimatePresence>
             
             {/* Dynamic move rating sub-label */}
-            {currentMoveIndex !== -1 && getMoveQualityInfo(currentMoveIndex) && (
+            {currentMoveIndex !== -1 && !isBeforeTry && getMoveQualityInfo(currentMoveIndex) && (
               <div className="mt-2 text-xs font-mono flex items-center gap-1.5 select-none">
                 <span className={getMoveQualityInfo(currentMoveIndex)!.colorClass}>
                   {getMoveQualityInfo(currentMoveIndex)!.label}
@@ -1977,8 +2031,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
-  // Until there is a game, the page is only a broadcast to watch, a sentence and a button
-  const isStartScreen = !hasStarted && moves.length === 0;
+  // Until there is a game, the page is only a broadcast to watch, a sentence and a button. So is a shared link.
+  const isStartScreen = !!greeting || (!hasStarted && moves.length === 0);
+  const isBoxFirst = gameMode === 'analysis' && !hasOpened;
+
+  // On a shared link's button
+  const toldFrom = styleId !== CLASSIC_ID ? `Style: ${styles.find(({ id }) => id === styleId)?.name}`
+    : fanSide ? `Told from ${sideName(fanSide, currentDetails)}'s side` : 'With two live commentators';
 
   // So Play answers at once. If it fails, Play asks for it again.
   useEffect(() => {
@@ -2036,6 +2095,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             setGameMode('analysis');
             setGameStatus('active');
             setIsAiThinking(false);
+            if (moves.length > 0) setHasOpened(true); // the game that was just played
           }}
           className={`px-5 py-2 rounded-pill text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
             gameMode === 'analysis'
@@ -2058,7 +2118,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       </div>}
 
       {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
-      {pgnEvalPercent < 100 && (
+      {!isStartScreen && pgnEvalPercent < 100 && (
         <div className="max-sm:hidden w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
           <div className="flex justify-between items-center text-xs font-mono mb-2">
             <span className="text-brand-ink font-bold flex items-center gap-1.5">
@@ -2086,9 +2146,31 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
-          {isStartScreen ? (
-            <Showcase look={look} orientation={boardOrientation} onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
+          {greeting ? (
+            <Showcase
+              look={look} orientation={greeting.game.side ?? boardOrientation} position={greeting.fen}
+              title={isWaiting ? 'Starting soon…' : 'Watch the broadcast'}
+              subtitle={isWaiting ? `${readiness}% ready` : toldFrom}
+              percent={canBroadcast ? undefined : readiness}
+              isDisabled={moves.length === 0} onPlay={watchBroadcast}
+            />
+          ) : isStartScreen ? (
+            <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
           ) : <>
+          {/* What to do, where the panel that explains it is far below the board */}
+          {gameMode === 'play' && secondChance && (
+            <p role="status" className="lg:hidden w-full max-w-[500px] min-h-11 flex items-center justify-center text-center text-base text-brand-ink">
+              {maiaFailed ? (
+                <span>
+                  Maia couldn't be loaded.{' '}
+                  <button onClick={() => setMaiaFailed(false)} className="min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer">Try again</button>
+                </span>
+              ) : gameStatus !== 'active' ? 'The game is over.'
+                : isBeforeTry ? <span>Last time it was <b>{lastTime}</b>. Find something better.</span>
+                : isAiThinking ? (isMaiaLoading ? 'Loading Maia…' : 'Maia is thinking…')
+                : 'Your turn. Finish the game.'}
+            </p>
+          )}
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
@@ -2286,7 +2368,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  AI is thinking...
+                  {isMaiaLoading ? 'Loading Maia…' : 'AI is thinking...'}
                 </span>
               ) : (
                 <span className="text-emerald-500 font-semibold">{isPlayersTurn ? 'Your Turn' : "AI's Turn"}</span>
@@ -2334,12 +2416,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>}
           {styleError && <p role="alert" className="mt-2 w-full max-w-[500px] text-sm text-brand-danger">{styleError}</p>}
           <button
-            onClick={() => startShow(setBroadcast, currentShow, styleId, recallGames())}
-            disabled={!canBroadcast}
-            className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
+            onClick={watchBroadcast}
+            className="relative overflow-hidden mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer"
           >
-            {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
+            {/* The part that isn't ready is darker */}
+            <span aria-hidden="true" className="absolute inset-y-0 right-0 bg-black/40 transition-[width] duration-300" style={{ width: `${100 - readiness}%` }} />
+            <span className="relative">
+              {canBroadcast ? 'Watch the broadcast' : isWaiting ? `Starting soon… ${readiness}% ready` : `Watch the broadcast (${readiness}% ready)`}
+            </span>
           </button>
+          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
           {canBroadcast && (
             <button
               onClick={() => startShow(setRadio, currentShow, styleId, recallGames())}
@@ -2367,6 +2453,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                 setIsPlaying(false);
                 stopGeminiAudio();
                 hush();
+                setWanted(null); // it would open on top of the recorder
                 setIsRecording(true);
               }}
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
@@ -2399,10 +2486,33 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </>}
       </div>
 
-      {isStartScreen ? (
+      {greeting ? (
+        <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
+          <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance wrap-anywhere">
+            {greeting.game.details ? <>{sideName('white', greeting.game.details)} <span className="font-normal text-brand-body">v</span> {sideName('black', greeting.game.details)}</> : 'Someone sent you a chess game'}
+          </h1>
+          <p className="text-base text-brand-body text-balance max-w-sm">Two commentators call this game like a live event, and stop so you can play the big move.</p>
+          {styleError && <p role="alert" className="text-base text-brand-danger max-w-sm">{styleError}</p>}
+          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
+          <button
+            onClick={() => {
+              setWanted(null);
+              setGreeting(null);
+              setHasStarted(true);
+            }}
+            className="min-h-11 px-2 text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs cursor-pointer"
+          >
+            or open the full board
+          </button>
+        </div>
+      ) : isStartScreen ? (
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
           <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
-          {linkError && <p role="alert" className="text-base text-brand-danger max-w-sm">{linkError}</p>}
+          {isLinkBroken && (
+            <p role="alert" className="text-base text-brand-danger max-w-sm">
+              This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.
+            </p>
+          )}
           {player && (
             <WelcomeBack
               player={player}
@@ -2432,7 +2542,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               player ? 'border border-brand-hairline-strong text-brand-ink' : 'bg-brand-primary text-brand-on-primary'
             }`}
           >
-            {player ? 'Analyze another game' : 'Analyze a game'}
+            {player ? 'Analyze another game' : 'All you need is your username'}
           </button>
           <button
             onClick={startPlaying}
@@ -2444,13 +2554,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       ) : (
  
       /* RIGHT COLUMN: AI Narrator, Inputs & Move history */
-      <div className="lg:col-span-5 flex flex-col gap-6 w-full min-w-0">
+      <div className={`lg:col-span-5 flex flex-col gap-6 w-full min-w-0 ${isBoxFirst ? 'max-lg:contents' : ''}`}>
         
         {/* AI NARRATOR BOX (Desktop) */}
         {renderNarratorBox('hidden lg:flex')}
  
         {/* INPUT POSITION / PGN CARD */}
-        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 relative">
+        <div className={`bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 relative min-w-0 ${isBoxFirst ? 'max-lg:order-first' : ''}`}>
           
           {/* Settings Drawer Button */}
           <button
@@ -2547,9 +2657,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               <h2 className="text-base font-semibold text-brand-ink pr-10">Second chance</h2>
               <p className="text-sm text-brand-body leading-relaxed wrap-anywhere">
                 You play {secondChance.side}. Last time it was{' '}
-                <b className="text-brand-ink">
-                  {moveLabel(secondChance.game.moves[secondChance.from - 1]?.fen ?? secondChance.game.startFen, secondChance.game.moves[secondChance.from].san)}
-                </b>. Find something better, and finish the game.
+                <b className="text-brand-ink">{lastTime}</b>. Find something better, and finish the game.
               </p>
               <p className="text-sm text-brand-body leading-relaxed">
                 Your opponent is <a href="https://maiachess.com" target="_blank" rel="noopener noreferrer" className="text-brand-accent underline underline-offset-2">Maia</a>,
@@ -2650,7 +2758,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
  
         {/* Moves History Card Container */}
-        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 flex flex-col flex-grow min-h-[300px]">
+        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 flex flex-col flex-grow min-w-0 min-h-[300px]">
           <div className="flex justify-between items-center border-b border-brand-hairline pb-3 mb-3 select-none">
             <div className="flex gap-2">
               <button
@@ -2718,7 +2826,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     onClick={() => handleCopyText('link')}
                     className="px-3 py-1.5 rounded-sm text-xs font-mono font-bold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity cursor-pointer shadow-lvl1"
                   >
-                    {copiedText === 'link' ? 'Copied link!' : 'Copy link'}
+                    {copiedText === 'link' ? 'Copied link!' : hasShareMenu() ? 'Share link' : 'Copy link'}
                   </button>
                   <button
                     onClick={() => handleCopyText('pgn')}

@@ -1,5 +1,6 @@
 // The commentators' better voices, made on our server (see functions/voice.ts), which has a daily limit.
 // Every call can fail, and then the browser's own voices say the line.
+import { sayable } from './sayable';
 import { audioContext } from './sounds';
 import { CLASSIC_ID } from './styleId';
 import type { Speaker } from './voices';
@@ -20,16 +21,33 @@ export const setVoiceStyle = (id: string) => { style = id; };
 
 export const isVoiceOff = () => isOff;
 
+const radioLines = new Set<string>(); // the ones made since the page opened. The browser keeps them, so they cost nothing more.
+
+// Whether today's limit has room for a whole radio show. It leaves some for the broadcasts, see functions/voice.ts.
+export async function hasRoomForRadio(script: { who: Speaker; text: string }[], signal: AbortSignal): Promise<boolean> {
+  if (isOff) return false;
+  const toMake = new Map(script.map(({ who, text }) => [`${who} ${text}`, sayable(text).length])); // the same line is made once
+  for (const key of radioLines) toMake.delete(key);
+  if (!toMake.size) return true;
+  const response = await fetch('/voice?left&for=radio', { signal: AbortSignal.any([AbortSignal.timeout(TOO_SLOW), signal]) });
+  if (!response.ok) return false;
+  const { left } = await response.json();
+  return [...toMake.values()].reduce((sum, letters) => sum + letters, 0) <= left;
+}
+
 // A line as an audio file, or null if the server says no
-export async function fetchSpeech(who: Speaker, text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
-  const stamp = stamps.get(`${who} ${text}`);
-  const query = new URLSearchParams({ who, text, v: SPELLING, ...(style !== CLASSIC_ID && { style }), ...(stamp && { stamp }) });
+export async function fetchSpeech(who: Speaker, text: string, { signal, isRadio = false }: { signal?: AbortSignal; isRadio?: boolean } = {}): Promise<ArrayBuffer | null> {
+  const key = `${who} ${text}`;
+  const stamp = stamps.get(key);
+  const query = new URLSearchParams({ who, text, v: SPELLING, ...(style !== CLASSIC_ID && { style }), ...(stamp && { stamp }), ...(isRadio && { for: 'radio' }) });
   const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
-    return response.arrayBuffer();
+    const sound = await response.arrayBuffer();
+    if (isRadio) radioLines.add(key);
+    return sound;
   }
-  // 400 and 502 are about this line only
-  if (![400, 502].includes(response.status)) isOff = true;
+  // 400 and 502 are about this line only, and the radio's limit is reached before the one for broadcasts
+  if (![400, 502].includes(response.status) && !(isRadio && response.status === 429)) isOff = true;
   return null;
 }
 

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { packGame, shareLink, unpackGame } from './share';
+import { greetingFen, packGame, shareLink, unpackGame } from './share';
 import { readPgn, type GameDetails } from './pgn';
 
 const START = new Chess().fen();
@@ -72,4 +72,17 @@ it('remembers the style, but leaves the usual one out', () => {
   expect(unpackGame(packGame(START, moves, null, null, 'boxing')).style).toBe('boxing');
   expect(packGame(START, moves, null, null, 'classic')).not.toContain('v=');
   expect(unpackGame(packGame(START, moves)).style).toBeNull();
+});
+
+it('greets a friend with the turning point, and never with the end', () => {
+  const { moves } = longGame(40);
+  const game = { startFen: START, moves };
+  const greet = (turningPoint?: number) => {
+    const { search } = new URL(shareLink('https://chessnarrate.com', game, details, null, turningPoint));
+    return greetingFen(unpackGame(search), search);
+  };
+  expect(greet(30)).toBe(moves[29].fen);
+  expect(greet(0)).toBe(START);
+  expect(greet()).toBe(moves[19].fen);
+  expect(greetingFen(unpackGame(packGame(START, moves)), '?p=nonsense')).toBe(moves[19].fen);
 });

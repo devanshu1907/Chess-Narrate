@@ -37,6 +37,29 @@ describe('the star piece', () => {
   it('survives en passant, where the captured pawn stands elsewhere', () => {
     expect(starPiece(play('e4 a6 e5 d5 exd6'))).toMatchObject({ from: 'e2', captures: 1 });
   });
+
+  // White's bishop does the most, but its last capture loses the game
+  const lost = play('e4 e5 Bc4 Nc6 Bxf7+ Kxf7 Qh5+ g6');
+  const positions = [lost.startFen, ...lost.moves.map(({ fen }) => fen)];
+  const scored = { ...lost, evalCache: Object.fromEntries(positions.map((fen, i) => [fen, i < 5 ? 30 : -500])) };
+  const won = (result: '1-0' | '0-1') => endCard(scored, findBeats(scored), { white: { name: 'Ann' }, black: { name: 'Bo' }, result });
+
+  it('never comes from the side that lost', () => {
+    expect(starPiece(lost)).toMatchObject({ color: 'w' });
+    const { star, turningPoint } = won('0-1');
+    expect(turningPoint).toMatchObject({ move: '3. Bxf7+', mover: 'White' });
+    expect(star.color).toBe('b');
+  });
+
+  it('earns nothing from a capture or a check that was a blunder', () => {
+    expect(starPiece(lost, 'white')).toMatchObject({ type: 'b', from: 'f1', captures: 1, checks: 1 });
+    expect(won('1-0').star).toMatchObject({ type: 'q', from: 'd1', checks: 1 });
+  });
+
+  it('is a sensible one in the Opera Game', () => {
+    // The queen, who gives herself up for the mate
+    expect(cardFor(loadGame('opera-game')).star).toMatchObject({ color: 'w', type: 'q', from: 'd1' });
+  });
 });
 
 describe('the headline', () => {

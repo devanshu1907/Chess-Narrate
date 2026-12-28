@@ -33,12 +33,17 @@ const ONLY_MOVE = 8;
 const CHECKMATE = 20;
 const TIME_TROUBLE = 4; // less than WORTH_IT: a short clock makes a moment bigger, but isn't one by itself
 
+// Famous openings give something up on purpose, like the pawn in the King's Gambit. The engine calls that an
+// inaccuracy, but it's no moment. A real mistake or a blunder in a known opening still is.
+const isBookSlip = (index: number, quality: string, { bookMoves = 0 }: GradedGame) => index < bookMoves && quality === 'dubious';
+
 // The error that gave up the most winning chance, or null if nobody has made one
 export function turningPoint(game: GradedGame): { index: number; lost: number } | null {
   let worst: { index: number; lost: number } | null = null;
   game.moves.forEach((_, index) => {
     const graded = gradeMove(index, game);
-    if (graded && ERRORS.includes(graded.quality) && graded.lost > (worst?.lost ?? 0)) worst = { index, lost: graded.lost };
+    if (!graded || isBookSlip(index, graded.quality, game)) return;
+    if (ERRORS.includes(graded.quality) && graded.lost > (worst?.lost ?? 0)) worst = { index, lost: graded.lost };
   });
   return worst;
 }
@@ -67,7 +72,7 @@ export function findBeats(game: BeatGame): Beat[] {
     const graded = gradeMove(index, game);
     const before = game.evalCache[index === 0 ? game.startFen : game.moves[index - 1].fen];
     const after = game.evalCache[move.fen];
-    if (!graded || before === undefined || after === undefined) return [];
+    if (!graded || before === undefined || after === undefined || isBookSlip(index, graded.quality, game)) return [];
 
     const reasons: Reason[] = [];
     const swing = Math.abs(winChance(after) - winChance(before));

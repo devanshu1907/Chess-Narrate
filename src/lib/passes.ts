@@ -35,6 +35,29 @@ export function uncompared(
   });
 }
 
+// Roughly how much of the time each pass takes
+const QUICK_SHARE = 0.25;
+const DEEP_SHARE = 0.65;
+const COMPARE_SHARE = 0.1;
+
+// How far the three passes are with a game, from 0 to 1. It never goes down: the last pass only counts once the
+// deeper one is done, because until then the engine can still change its mind about which positions need it.
+export function progressOf(
+  startFen: string,
+  moves: Parameters<typeof uncompared>[1],
+  { evalCache, depthCache, bestMovesCache, gapCache }: Record<'evalCache' | 'depthCache' | 'gapCache', Record<string, number>> & { bestMovesCache: Record<string, string> }
+) {
+  const positions = [...new Set([startFen, ...moves.map(({ fen }) => fen)])];
+  const quick = positions.filter((fen) => evalCache[fen] !== undefined).length / positions.length;
+  const deep = positions.filter((fen) => (depthCache[fen] ?? 0) >= DEEP_DEPTH).length / positions.length;
+  let compared = 0;
+  if (deep === 1) {
+    const all = uncompared(startFen, moves, bestMovesCache, {}).length;
+    compared = all ? 1 - uncompared(startFen, moves, bestMovesCache, gapCache).length / all : 1;
+  }
+  return quick * QUICK_SHARE + deep * DEEP_SHARE + compared * COMPARE_SHARE;
+}
+
 // Each pass starts only once nothing is waiting for the one before.
 export function nextSearch(
   quickQueue: string[],

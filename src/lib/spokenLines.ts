@@ -1,7 +1,7 @@
 // Tells whether a sentence is one the commentators could say, so that nobody can have the voices on our server
 // read out something else at our cost.
 import { FANS } from '../data/fanLines';
-import { ANALYST, CALLER, LESSONS, YOUR_MOVE } from '../data/lines';
+import { ANALYST, BETTER, CALLER, LESSONS, YOUR_MOVE } from '../data/lines';
 import { MEMORY } from '../data/memoryLines';
 import { RADIO } from '../data/radioLines';
 import { LONGEST_LINE } from './check';
@@ -47,7 +47,7 @@ const allLines = (set: object | string): string[] =>
 
 const knows = (patterns: RegExp[], text: string) => text.length <= LONGEST_LINE && patterns.some((pattern) => pattern.test(text));
 
-const PATTERNS = allLines([CALLER, ANALYST, FANS, MEMORY, YOUR_MOVE, RADIO, LESSONS]).map(toPattern);
+const PATTERNS = allLines([CALLER, ANALYST, FANS, MEMORY, YOUR_MOVE, BETTER, RADIO, LESSONS]).map(toPattern);
 
 export const isOurLine = (text: string) => knows(PATTERNS, text);
 
@@ -56,8 +56,8 @@ const patternsOf = new WeakMap<Style, RegExp[]>();
 export function isLineOf(style: Style, text: string) {
   let patterns = patternsOf.get(style);
   if (!patterns) {
-    const { caller, analyst, memory, ask, verdicts, lessons, radio } = style;
-    patterns = allLines([caller, analyst, memory, ask, verdicts, lessons, radio]).map(toPattern);
+    const { caller, analyst, memory, ask, verdicts, better, lessons, radio } = style;
+    patterns = allLines([caller, analyst, memory, ask, verdicts, better, lessons, radio]).map(toPattern);
     patternsOf.set(style, patterns);
   }
   return knows(patterns, text);

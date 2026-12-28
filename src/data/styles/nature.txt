@@ -191,3 +191,7 @@ There is a safer trail. {call} leaves {Mover} with {chance}%.
 [verdicts.sameMistake]
 {call}. History repeats itself. In the game, this was a mistake.
 The real {Mover} took this very path, and it was costly. {call}.
+
+[better]
+The safer trail was this one. {call}.
+{call}. That is where the engine would have led {Mover}.

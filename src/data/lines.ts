@@ -258,6 +258,13 @@ export const YOUR_MOVE = {
   },
 };
 
+// After a stop the viewer missed or skipped. {call} is the engine's move, not the one from the game.
+export const BETTER = [
+  'This was the one to find. {call}.',
+  'The engine had a better idea for {Mover}. {call}.',
+  '{call}. That is the move the engine wanted from {Mover}.',
+];
+
 // One for the end card. Each is only used when the turning point really went that way (see lib/endCard.ts).
 export const LESSONS = {
   missedMate: 'There was a checkmate on the board. When the king looks weak, check every check.',
