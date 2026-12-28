@@ -91,18 +91,19 @@ Almost everything runs in the browser, so it costs **$0** to host. The previews 
 * **Netlify**
 * **GitHub Pages**
 
-### Better voices for the broadcast (optional)
-The two commentators can speak with Gemini voices, paid for with your own key. Without this setup they use the browser's voices, and nothing costs anything. In the Cloudflare dashboard:
+### Better voices for the broadcast (optional, free)
+The two commentators can speak with Cloudflare's own AI voices (Deepgram Aura), inside its free daily allowance. Without this setup they use the browser's voices. In the Cloudflare dashboard:
 1. **Storage & databases > D1**: create a database, for example `chess-narrate-voices`. The function makes its own table.
 2. **Workers & Pages > chess-narrate > Settings > Bindings**: add that database with the variable name `VOICE_DB`.
-3. **Variables and Secrets**, on the same page: add `GEMINI_API_KEY` as an encrypted secret.
+3. In the same place, add a **Workers AI** binding with the variable name `AI`.
 4. Deploy again, because a running deployment doesn't see new settings.
 
-The same setup makes **radio mode** possible: the whole show becomes one audio file, so it goes on with the screen off. A show needs about three minutes of speech (about 5 cents, from the same daily limit), and without the setup the browser reads the script aloud instead.
+The same setup makes **radio mode** possible: the whole show becomes one audio file, so it goes on with the screen off. Without the setup the browser reads the script aloud instead.
 
-The same setup also lets an AI freshen up the commentators' wording once per broadcast. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents.
+**The daily limit** for the voices is 7000 letters for all visitors together, which is two or three radio shows or about six broadcasts. That uses about 9550 of the 10,000 "neurons" that Cloudflare gives away each day, so the voices cost nothing unless something else on the same account uses Workers AI too. On the free Workers plan Cloudflare refuses anything above the allowance; on the paid plan it charges for it. A line that Cloudflare still has a copy of doesn't count. To change the limit, add a variable `VOICE_LETTERS_A_DAY` and deploy again; `0` turns the voices off. The day starts at 00:00 UTC. When the limit is reached, the browser's voices take over.
 
-**The daily limit** for the voices is 1200 seconds of speech for all visitors together: about seven broadcasts, or 36 cents a day at the prices from January 1, 2027. A line that Cloudflare still has a copy of is free. To change the limit, add a variable `VOICE_SECONDS_A_DAY` and deploy again; `0` turns the voices off. The wording has its own limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. The day starts at 00:00 UTC. When a limit is reached, the browser's voices or the written lines take over. As a second safety net, set a spending limit in Google's own billing settings too.
+### Fresher wording (optional, paid)
+An AI can freshen up the commentators' wording once per broadcast. It is off until you add a Gemini key as an encrypted secret called `GEMINI_API_KEY`, under **Variables and Secrets** on the same page; it needs the database above too. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents. It has a limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. As a second safety net, set a spending limit in Google's own billing settings.
 
 > [!IMPORTANT]
 > **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:

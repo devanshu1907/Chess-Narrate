@@ -15,7 +15,7 @@ export const stampLine = (who: Speaker, text: string, stamp: string) => stamps.s
 
 export const isVoiceOff = () => isOff;
 
-// A line as a WAV file, or null if the server says no
+// A line as an audio file, or null if the server says no
 export async function fetchSpeech(who: Speaker, text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   const stamp = stamps.get(`${who} ${text}`);
   const query = new URLSearchParams({ who, text, ...(stamp && { stamp }) });

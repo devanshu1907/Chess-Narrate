@@ -24,3 +24,7 @@ declare class HTMLRewriter {
   on(selector: string, handler: { element(element: RewriterElement): void }): this;
   transform(response: Response): Response;
 }
+
+interface Ai {
+  run(model: string, input: Record<string, unknown>, options: { returnRawResponse: true }): Promise<Response>;
+}

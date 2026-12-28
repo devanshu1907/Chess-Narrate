@@ -1,4 +1,4 @@
-// Counts what we pay for in a day, in the D1 database, for the functions that cost money
+// Counts what the functions with a daily limit use, in the D1 database
 export const today = () => new Date().toISOString().slice(0, 10);
 
 // The limit from the settings, or ours. One that isn't a number lets nobody through.
