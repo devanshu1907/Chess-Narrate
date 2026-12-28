@@ -7,6 +7,7 @@ import { forgetLines, hushLines, prepareLine, sayLine, setVoiceStyle } from '../
 import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
+import { track, type GameSource } from '../lib/events';
 import { betterMove, winChance } from '../lib/grade';
 import type { Memories } from '../lib/memory';
 import type { useLook } from '../lib/look';
@@ -29,6 +30,7 @@ interface Props {
   side: Side | null; // whose fans the commentators are
   style: Style; // how they tell it
   memories: Memories | null; // what they know from earlier games
+  source: GameSource;
   orientation: Side;
   look: ReturnType<typeof useLook>;
   onClose: () => void;
@@ -73,7 +75,7 @@ function useSwitch(key: string) {
 
 // Replays a finished game like a live event: two commentators, a pulse that follows the tension,
 // and a stop or two where the viewer plays the move.
-export default function Broadcast({ game, details, side, style, memories, orientation, look, onClose }: Props) {
+export default function Broadcast({ game, details, side, style, memories, source, orientation, look, onClose }: Props) {
   const show = useMemo(() => {
     const commentary = commentate(game, side, style, memories);
     return { commentary, steps: buildTimeline(game, commentary), stops: findStops(commentary, game), tension: tensions(game) };
@@ -96,6 +98,8 @@ export default function Broadcast({ game, details, side, style, memories, orient
   const runRef = useRef(0); // goes up whenever the show is stopped or restarted, so an older run ends itself
   const nextRef = useRef(0); // the move to go on with after a pause
   const answeredRef = useRef(new Set<number>()); // stops the viewer has been through
+  const triedRef = useRef(new Set<number>()); // stops where a move was judged
+  const hasFinishedRef = useRef(false); // watching it again isn't counted
   const scriptRef = useRef(script);
   const usedRef = useRef(new Set<number>()); // moments whose words are fixed, because a voice has them already
   const polishedRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -198,7 +202,10 @@ export default function Broadcast({ game, details, side, style, memories, orient
     nextRef.current = game.moves.length;
     setTension(0);
     await wait(LAST_LOOK);
-    if (!isOver()) setPhase('done');
+    if (isOver()) return;
+    setPhase('done');
+    if (!hasFinishedRef.current) track('broadcast_finished', { game: source });
+    hasFinishedRef.current = true;
   };
 
   const pause = () => {
@@ -292,6 +299,8 @@ export default function Broadcast({ game, details, side, style, memories, orient
       if (run !== runRef.current) return;
       const judged = judgeAttempt(game, at, mine, score);
       const right = isRight(judged.verdict);
+      if (!triedRef.current.has(at)) track('key_move_played', { game: source, result: right ? 'found' : 'missed' });
+      triedRef.current.add(at);
       if (!right) setPhase('missed');
       await talk('analyst', verdictLine(game, at, mine, judged, style), run);
       if (run === runRef.current && right) carryOn(judged.verdict === 'asPlayed');
@@ -311,6 +320,7 @@ export default function Broadcast({ game, details, side, style, memories, orient
   useEffect(() => {
     const dialog = dialogRef.current!;
     dialog.showModal();
+    track('broadcast_started', { game: source });
     setVoiceStyle(style.id);
     pulseRef.current = startPulse();
     polishedRef.current = Promise.race([latestPolish.current(), wait(POLISH_TIME)]);
