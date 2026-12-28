@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import type { BeatGame } from './beats';
 import { countPresses, explain, film, findDangers, pressedAt, scoreText, type Danger } from './dangerSense';
 import { GAME_NAMES, loadGame } from './fixtures/load';
 import { gradeMove, isWhiteToMove } from './grade';
 import type { Side } from './pgn';
 
 const CASES = GAME_NAMES.flatMap((name) => (['white', 'black'] as Side[]).map((side) => [name, side] as const));
-const isMine = (name: string, index: number, side: Side) => {
-  const game = loadGame(name);
-  return isWhiteToMove(index ? game.moves[index - 1].fen : game.startFen) === (side === 'white');
-};
+const isMine = (game: BeatGame, index: number, side: Side) =>
+  isWhiteToMove(index ? game.moves[index - 1].fen : game.startFen) === (side === 'white');
 
 describe.each(CASES)('%s as %s', (name, side) => {
   const game = loadGame(name);
   const dangers = findDangers(game, side);
 
   it('finds every costly mistake, and only on the player\'s turn', () => {
-    const mistakes = game.moves.flatMap((move, i) => (isMine(name, i, side) && !move.isOnlyMove && gradeMove(i, game)!.lost >= 10 ? [i] : []));
+    const mistakes = game.moves.flatMap((move, i) => (isMine(game, i, side) && !move.isOnlyMove && gradeMove(i, game)!.lost >= 10 ? [i] : []));
     expect(dangers.filter(({ kind }) => kind === 'mistake').map(({ index }) => index)).toEqual(mistakes);
-    for (const { index } of dangers) expect(isMine(name, index, side)).toBe(true);
+    for (const { index } of dangers) expect(isMine(game, index, side)).toBe(true);
     for (const danger of dangers) expect(explain(game, danger)).not.toMatch(/undefined|NaN/);
   });
 
