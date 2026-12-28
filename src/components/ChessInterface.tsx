@@ -76,7 +76,7 @@ const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
-export const HEADLINE = 'Paste your chess game and get a comment on every move.';
+export const HEADLINE = 'Two commentators call your own chess game like a world final.';
 
 interface Props {
   styles: StyleInfo[]; // the ways to tell a game, for the menu
@@ -2542,7 +2542,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               player ? 'border border-brand-hairline-strong text-brand-ink' : 'bg-brand-primary text-brand-on-primary'
             }`}
           >
-            {player ? 'Analyze another game' : 'Analyze a game'}
+            {player ? 'Analyze another game' : 'All you need is your username'}
           </button>
           <button
             onClick={startPlaying}
