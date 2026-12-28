@@ -6,7 +6,7 @@ import { radioScript } from './radio';
 import { isLineOf, isOurLine } from './spokenLines';
 import { CLASSIC, loadStyle, parseStyle } from './style';
 import { STYLE_FILES, STYLE_MENU, STYLES } from './styleList';
-import { askLine, verdictLine, type Verdict } from './yourMove';
+import { askLine, betterAnswer, verdictLine, type Verdict } from './yourMove';
 
 const TOP = 'name = Test\nlanguage = en\n';
 const NAMES = { white: { name: 'Ann' }, black: { name: 'Bo' } };
@@ -59,6 +59,7 @@ describe.each(STYLES.map((style) => [style.id, style] as const))('%s', (_, style
       ...radioScript(game, commentary, { ...NAMES, result: '1-0' }, style).map(({ text }) => text),
       ...game.moves.flatMap((move, i) => [
         askLine(game, i, style),
+        ...[betterAnswer(game, i, style)?.line ?? []].flat(),
         verdictLine(game, i, move, { verdict: VERDICTS[i % VERDICTS.length], chance: 60 }, style), // each one, in turns
       ]),
     ];

@@ -189,3 +189,7 @@ That one hits thin air. {call} leaves {Mover} with {chance}%.
 [verdicts.sameMistake]
 {call}. The same swing as in the game, and it missed there too.
 That is how it went in the real fight. {call} was a mistake.
+
+[better]
+The opening was right here. {call}.
+{call}. That is the punch the engine wanted from {Mover}.

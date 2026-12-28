@@ -1,7 +1,7 @@
 // A style is one way to tell a game: as a football final, or in Spanish. Each is a text file in data/styles,
 // where README.md explains how to write one. The classic style is in data/lines.ts and fills in what an English
 // style leaves out.
-import { ANALYST, CALLER, LESSONS, YOUR_MOVE, type AnalystTopic, type CallerTopic } from '../data/lines';
+import { ANALYST, BETTER, CALLER, LESSONS, YOUR_MOVE, type AnalystTopic, type CallerTopic } from '../data/lines';
 import { MEMORY } from '../data/memoryLines';
 import { CLIP, RADIO, RESULT } from '../data/radioLines';
 import { CLASSIC_ID, styleAddress, type StyleInfo } from './styleId';
@@ -13,6 +13,7 @@ const CLASSIC_LINES = {
   memory: MEMORY.neutral,
   ask: YOUR_MOVE.ask,
   verdicts: YOUR_MOVE.verdicts,
+  better: BETTER,
   lessons: LESSONS,
   radio: RADIO,
   clip: CLIP,

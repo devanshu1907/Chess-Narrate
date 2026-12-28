@@ -191,3 +191,7 @@ Saved! There is something better than that. {Mover} would be on {chance}%.
 [verdicts.sameMistake]
 {call}. That is the shot from the game, and it missed.
 Same miss as in the match. {call} was a mistake there too.
+
+[better]
+The open goal was here. {call}.
+The engine had a better shot for {Mover}. {call}.

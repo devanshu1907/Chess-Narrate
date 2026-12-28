@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import type { YOUR_MOVE } from '../data/lines';
 import type { Beat, BeatGame } from './beats';
 import { moveFacts } from './facts';
-import { isWhiteToMove, winChance } from './grade';
+import { betterMove, isWhiteToMove, winChance } from './grade';
 import { CLASSIC, type Style } from './style';
 import { fill, readAloud, sideWord } from './words';
 
@@ -96,3 +96,16 @@ export function verdictLine(
   });
 }
 
+// The move to show and name before the game goes on. Null if the player's own move was the answer, or close to it.
+export function betterAnswer(game: BeatGame, index: number, style: Style = CLASSIC): { from: string; to: string; line: string } | null {
+  const better = betterMove(index, game);
+  const san = better && engineChoice(game, index);
+  if (!san) return null;
+  return {
+    ...better,
+    line: fill(pick(style.better, index), {
+      call: readAloud(moveFacts(positionBefore(game, index), san), style.words),
+      Mover: side(game, index, style),
+    }),
+  };
+}

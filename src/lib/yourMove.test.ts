@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { YOUR_MOVE } from '../data/lines';
+import { BETTER, YOUR_MOVE } from '../data/lines';
+import { isOurLine } from './spokenLines';
 import { findBeats, turningPoint, type BeatGame } from './beats';
 import { GAME_NAMES, loadGame } from './fixtures/load';
-import { askLine, findStops, isEngineChoice, isRight, judgeAttempt, verdictLine } from './yourMove';
+import { askLine, betterAnswer, findStops, isEngineChoice, isRight, judgeAttempt, verdictLine } from './yourMove';
 
 const stopsOf = (game: BeatGame) => findStops(findBeats(game), game);
 
@@ -67,5 +68,32 @@ describe('judging a move', () => {
         expect(verdictLine(game, i, move, { verdict, chance: 60 })).toMatch(/^[^{}]+$/);
       }
     }
+  });
+});
+
+describe('the better move', () => {
+  it.each(GAME_NAMES)('%s: is named at the turning point if there is a stop, and is the one on the arrow', (name) => {
+    const game = loadGame(name);
+    const { index } = turningPoint(game)!;
+    if (!stopsOf(game).includes(index)) return;
+    const { from, to, line } = betterAnswer(game, index)!;
+    const before = index ? game.moves[index - 1].fen : game.startFen;
+    expect(game.bestMovesCache[before].slice(0, 4)).toBe(from + to);
+    expect(line).toContain(to); // none of these is castling
+    expect(isOurLine(line)).toBe(true);
+  });
+
+  it('is Knight to b4 in the sample', () => {
+    const game = loadGame('sample');
+    expect(betterAnswer(game, turningPoint(game)!.index)).toMatchObject({ from: 'c6', to: 'b4', line: expect.stringContaining('Knight to b4') });
+  });
+
+  it('is left out where the player found it', () => {
+    const game = loadGame('opera-game');
+    expect(betterAnswer(game, game.moves.findIndex(({ san }) => san === 'Qb8+'))).toBeNull();
+  });
+
+  it('starts a sentence with the move', () => {
+    for (const line of BETTER) expect(line).toMatch(/(^|\. )\{call\}\./);
   });
 });

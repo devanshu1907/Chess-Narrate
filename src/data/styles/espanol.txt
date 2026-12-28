@@ -250,6 +250,11 @@ Hay algo mejor. {call} deja a {mover} con un {chance}%.
 {call}. Así fue en la partida, y salió caro.
 En la partida pasó lo mismo. {call} fue un error.
 
+[better]
+La jugada era esta. {call}.
+El motor tenía una idea mejor para {mover}. {call}.
+{call}. Esa es la jugada que quería el motor.
+
 [lessons]
 missedMate = Había un jaque mate en el tablero. Si el rey está débil, mira todos los jaques.
 hanging = Antes de soltar una pieza, mira todo lo que el rival puede capturar.
