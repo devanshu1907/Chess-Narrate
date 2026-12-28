@@ -3,6 +3,7 @@
 import { audioContext } from './sounds';
 import type { Speaker } from './voices';
 
+const SPELLING = '2'; // browsers keep a line for 30 days. Raise this when sayable.ts changes, so they ask again.
 const TOO_SLOW = 3000; // the show can't wait longer than this for a line
 
 let isOff = false; // the limit is reached, or this site has no voices. Asking again would only cost time.
@@ -18,7 +19,7 @@ export const isVoiceOff = () => isOff;
 // A line as an audio file, or null if the server says no
 export async function fetchSpeech(who: Speaker, text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   const stamp = stamps.get(`${who} ${text}`);
-  const query = new URLSearchParams({ who, text, ...(stamp && { stamp }) });
+  const query = new URLSearchParams({ who, text, v: SPELLING, ...(stamp && { stamp }) });
   const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
     return response.arrayBuffer();
