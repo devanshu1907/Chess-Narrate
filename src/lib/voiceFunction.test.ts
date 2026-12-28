@@ -174,3 +174,21 @@ it('says the lines of an English style, and only when asked for that style', asy
   expect((await ask(line, { more: '&style=test' })).status).toBe(400);
   expect(run).toHaveBeenCalledTimes(1);
 });
+
+it('keeps half of the limit for the broadcasts', async () => {
+  const left = async (more: string, env = {}) => (await ask('', { env, more: `&left${more}` })).json();
+  const env = { VOICE_LETTERS_A_DAY: String(4 * LETTERS) };
+  expect(await left('', env)).toEqual({ left: 4 * LETTERS });
+  expect(await left('&for=radio', env)).toEqual({ left: 2 * LETTERS });
+  const radio = { env, more: '&for=radio' };
+  expect((await ask(lineNumber(8), radio)).status).toBe(200);
+  expect((await ask(lineNumber(16), radio)).status).toBe(200);
+  const [amount] = used() as number[];
+  expect((await ask(lineNumber(24), radio)).status).toBe(429);
+  expect(await left('&for=radio', env)).toEqual({ left: Math.max(0, 2 * LETTERS - amount) });
+  expect((await ask(lineNumber(8), radio)).status).toBe(200); // it has this one already
+  expect((await ask(lineNumber(24), { env })).status).toBe(200);
+  expect(await left('', env)).toEqual({ left: 4 * LETTERS - (used() as number[])[0] });
+  expect((await ask('', { env: { VOICE_DB: undefined }, more: '&left' })).status).toBe(503);
+  expect(run).toHaveBeenCalledTimes(3);
+});

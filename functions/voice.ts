@@ -3,7 +3,7 @@
 //
 // It needs a Workers AI binding called AI and a D1 database bound as VOICE_DB. Without both it says nothing at all:
 // no database means no limit. README.md explains how to set them up.
-import { book, correct, limitFrom, today } from '../src/lib/dailyLimit';
+import { book, correct, left, limitFrom, today } from '../src/lib/dailyLimit';
 import { sayable } from '../src/lib/sayable';
 import { isLineOf, isOurLine } from '../src/lib/spokenLines';
 import { isStamped } from '../src/lib/stamp';
@@ -20,6 +20,9 @@ interface Env {
 
 // Cloudflare gives away 10,000 "neurons" a day, and 1000 letters take 1364. That is 7333 letters, less a margin.
 const LETTERS_A_DAY = 7000;
+// A radio show needs as many as two or three broadcasts, so it stops at this part of the limit. The rest is for broadcasts.
+const RADIO_PART = 0.5;
+const USE = 'letters spoken';
 
 const MODEL = '@cf/deepgram/aura-1';
 const SPEAKERS: Record<string, string> = {
@@ -76,6 +79,20 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
   if (from && from !== 'same-origin') return no(403, 'Only for this site');
 
   const url = new URL(request.url);
+  const day = today();
+  const isRadio = url.searchParams.get('for') === 'radio';
+  const limit = Math.floor(limitFrom(env.VOICE_LETTERS_A_DAY, LETTERS_A_DAY) * (isRadio ? RADIO_PART : 1));
+
+  // /voice?left&for=radio says how many letters are left, so nobody starts a show that can't be finished
+  if (url.searchParams.has('left')) {
+    try {
+      return Response.json({ left: await left(db, USE, day, limit) }, { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+    } catch (error) {
+      console.error('Could not count the letters:', error);
+      return no(503, 'The voices are not available');
+    }
+  }
+
   const who = url.searchParams.get('who') ?? '';
   const text = url.searchParams.get('text') ?? '';
   const isOurs = Object.hasOwn(SPEAKERS, who)
@@ -90,10 +107,8 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
   const saved = await cache.match(cacheKey);
   if (saved) return saved;
 
-  const day = today();
   try {
-    const limit = limitFrom(env.VOICE_LETTERS_A_DAY, LETTERS_A_DAY);
-    if (!(await book(db, 'letters spoken', day, spoken.length, limit))) return no(429, 'That was all for today');
+    if (!(await book(db, USE, day, spoken.length, limit))) return no(429, 'That was all for today');
   } catch (error) {
     console.error('Could not count the letters:', error);
     return no(503, 'The voices are not available');
@@ -114,7 +129,7 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
     console.error('Could not get the voice:', error);
     // A refusal uses nothing. After anything else the line may have been made, so its letters stay booked.
     if (error instanceof Refusal) {
-      waitUntil(correct(db, 'letters spoken', day, -spoken.length).catch((reason) => console.error('Could not correct the letters:', reason)));
+      waitUntil(correct(db, USE, day, -spoken.length).catch((reason) => console.error('Could not correct the letters:', reason)));
       // Something else on this account can use up the allowance too. Then there is no point in asking for the next line.
       if (USED_UP.test(error.message)) return no(429, 'That was all for today');
     }

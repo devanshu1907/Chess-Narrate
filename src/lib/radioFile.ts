@@ -1,6 +1,6 @@
 // Puts the whole radio show into one audio file. Phones stop a page's timers and its speech when the screen goes off,
 // but they keep playing a file.
-import { fetchSpeech, isVoiceOff } from './cloudVoices';
+import { fetchSpeech, hasRoomForRadio, isVoiceOff } from './cloudVoices';
 import type { RadioLine } from './radio';
 import type { ChessSound } from './sounds';
 
@@ -47,6 +47,7 @@ export function joinClips(clips: Clip[]): { file: ArrayBuffer; chapters: number[
 
 // Null if a line can't be had, because half a show is no use to anyone
 export async function makeRadioFile(lines: RadioLine[], signal: AbortSignal, onProgress: (done: number) => void) {
+  if (!(await hasRoomForRadio(lines, signal))) return null;
   const context = new OfflineAudioContext(1, 1, RATE); // it only decodes, so nobody has to tap first
   const decode = async (data: ArrayBuffer) => (await context.decodeAudioData(data)).getChannelData(0);
 
@@ -63,7 +64,7 @@ export async function makeRadioFile(lines: RadioLine[], signal: AbortSignal, onP
       const i = next++;
       let data: ArrayBuffer | null = null;
       for (let tries = 0; !data && tries < TRIES && !isVoiceOff(); tries++) {
-        data = await fetchSpeech(lines[i].who, lines[i].text, signal).catch(() => null);
+        data = await fetchSpeech(lines[i].who, lines[i].text, { signal, isRadio: true }).catch(() => null);
         signal.throwIfAborted();
       }
       if (!data) {
