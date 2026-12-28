@@ -11,7 +11,10 @@ import { gameAccuracy } from '../lib/accuracy';
 import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
+import { askMaia } from '../lib/maia';
+import { maiaFor, whereItWentWrong, whoTriesAgain } from '../lib/secondChance';
 import { playerId, type ImportedGame } from '../lib/import';
 import type { Memories, PlayedGame } from '../lib/memory';
 import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
@@ -77,6 +80,14 @@ interface Props {
   isSharedGame?: boolean; // the page's address holds the game to open
 }
 
+interface SecondChance {
+  game: PgnGame; // as it was played
+  played: PlayedGame | null;
+  side: Side;
+  from: number; // the half-move that went wrong
+  rating: number; // which Maia
+}
+
 export default function ChessInterface({ styles, isSharedGame = false }: Props) {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(isSharedGame);
@@ -137,6 +148,9 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [broadcast, setBroadcast] = useState<Show | null>(null);
   const [radio, setRadio] = useState<Show | null>(null);
   const [danger, setDanger] = useState<{ game: BeatGame; side: Side } | null>(null); // the game played as Danger Sense
+  const [secondChance, setSecondChance] = useState<SecondChance | null>(null); // a lost game being finished against Maia
+  const [maiaFailed, setMaiaFailed] = useState(false);
+  const maiaRef = useRef(0); // goes up when a new move is asked for or the game is left, so a late answer is ignored
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
   const [styleId, setStyleId] = useState(() =>
     savedChoice<string>(STYLE_KEY, Object.fromEntries(styles.map((style) => [style.id, style])), CLASSIC_ID));
@@ -431,6 +445,23 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   );
   const promotion = canMove && promoting?.fen === positionFen ? promoting : null;
 
+  // An answer from Maia is for this game only
+  useEffect(() => () => { maiaRef.current++; }, [gameMode, gameStatus, secondChance]);
+
+  const askForMaiaMove = async (rating: number, fens: string[]) => {
+    const request = ++maiaRef.current;
+    try {
+      // Nobody answers at once
+      const [move] = await Promise.all([askMaia(rating, fens), new Promise((resolve) => setTimeout(resolve, 900))]);
+      if (request === maiaRef.current) handleAiBestMoveRef.current(move);
+    } catch (error) {
+      if (request !== maiaRef.current) return;
+      console.warn('Maia could not move:', error);
+      setMaiaFailed(true);
+      setIsAiThinking(false);
+    }
+  };
+
   // Apply AI move on the board
   const applyAiMove = (bestMove: string) => {
     if (bestMove === '(none)' || bestMove === 'none') {
@@ -493,6 +524,10 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     if (tempChess.isGameOver()) return;
 
     setIsAiThinking(true);
+    if (secondChance) {
+      askForMaiaMove(secondChance.rating, [loadedFenStart, ...currentMoves.slice(0, currentIndex + 1).map(({ fen }) => fen)]);
+      return;
+    }
     setAiEngineStatus('thinking');
 
     let skillLevel = 6;
@@ -532,7 +567,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Listen for turn shifts to trigger AI player
   useEffect(() => {
-    if (gameMode !== 'play' || gameStatus !== 'active' || isAiThinking) return;
+    if (gameMode !== 'play' || gameStatus !== 'active' || isAiThinking || maiaFailed) return;
     // Looking back at an earlier move is not a new turn, and a reply there would erase the rest of the game
     if (currentMoveIndex !== moves.length - 1) return;
 
@@ -548,7 +583,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     if (!isPlayersTurn && !tempChess.isGameOver()) {
       triggerAiMove(moves, currentMoveIndex);
     }
-  }, [currentMoveIndex, moves, gameMode, gameStatus, actualPlayerColor, aiDifficulty]);
+  }, [currentMoveIndex, moves, gameMode, gameStatus, actualPlayerColor, aiDifficulty, secondChance, maiaFailed]);
 
 
   // Clear autoplay on unmount
@@ -958,6 +993,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const handleStartPlayGame = () => {
     loadIdRef.current++;
     setIsPlaying(false);
+    setSecondChance(null);
+    setMaiaFailed(false);
     
     let chosenColor: 'white' | 'black' = 'white';
     if (playerColor === 'random') {
@@ -993,7 +1030,40 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     setIsGeneratingReview(false);
   };
 
+  // Back to the position before the move that went wrong, with the moves up to there still in the list
+  const startSecondChance = (chance: SecondChance) => {
+    const before = chance.game.moves.slice(0, chance.from);
+    loadIdRef.current++;
+    setIsPlaying(false);
+    setSecondChance({ ...chance }); // a new object, so starting over forgets an answer on its way
+    setMaiaFailed(false);
+    setGameMode('play');
+    setGameStatus('active');
+    setIsAiThinking(false);
+    setActualPlayerColor(chance.side);
+    setBoardOrientation(chance.side);
+    setFanSide(chance.side);
+    setMoves(before);
+    setLoadedGame(null);
+    setPlayedGame(null);
+    setCurrentMoveIndex(before.length - 1);
+    setPositionFen(before.at(-1)?.fen ?? chance.game.startFen);
+    lastNarratedFenRef.current = null;
+    setShowGameReview(false);
+    setGameReviewText('');
+    showBoard();
+  };
+
+  const leaveSecondChance = ({ game, side, played }: SecondChance) => {
+    setSecondChance(null);
+    setGameMode('analysis');
+    setGameStatus('active');
+    setIsAiThinking(false);
+    openGame(game, side, played ?? undefined);
+  };
+
   const handleResign = () => {
+    setIsAiThinking(false);
     setGameStatus('resigned');
     playSound('end');
     setIsPlaying(false);
@@ -1357,6 +1427,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   const currentGame = { ...gradedGame, startClock: loadedGame?.details.startClock };
   // Only a game from a username's list says who the visitor is. Once moves are tried out, it's no longer the game they played.
   const played = playedGame?.moves === moves ? playedGame.played : null;
+
+  const triesAgain = whoTriesAgain(played?.userColor ?? fanSide, currentDetails);
+  const wentWrongAt = React.useMemo(
+    () => (canBroadcast && triesAgain ? whereItWentWrong(currentGame, triesAgain) : null),
+    [canBroadcast, triesAgain, moves, evalCache, bestMovesCache, gapCache, gradedGame.bookMoves]
+  );
 
   // Remember it for the commentators. It's saved again when the opening's name arrives.
   useEffect(() => {
@@ -2079,11 +2155,19 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     </div>
                     
                     <button
-                      onClick={handleStartPlayGame}
+                      onClick={secondChance ? () => startSecondChance(secondChance) : handleStartPlayGame}
                       className="w-full py-2 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
                     >
                       Play Again
                     </button>
+                    {secondChance && (
+                      <button
+                        onClick={() => leaveSecondChance(secondChance)}
+                        className="w-full py-2 rounded-pill text-xs font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
+                      >
+                        Back to your game
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -2184,7 +2268,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <div className="flex justify-between w-full max-w-[500px] mt-2 px-1 text-[11px] font-mono text-brand-body select-none">
           {gameMode === 'play' ? (
             <>
-              <span>Mode: <span className="text-brand-ink">Play vs AI</span></span>
+              <span>Mode: <span className="text-brand-ink">{secondChance ? `Second chance, against Maia ${secondChance.rating}` : 'Play vs AI'}</span></span>
               {isAiThinking ? (
                 <span className="animate-pulse text-brand-accent font-semibold flex items-center gap-1">
                   <svg className="animate-spin h-3 w-3 text-brand-accent" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -2264,6 +2348,21 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
             >
               Test your Danger Sense as {sideName(played?.userColor ?? fanSide ?? boardOrientation, currentDetails)}
+            </button>
+          )}
+          {triesAgain && wentWrongAt !== null && (
+            <button
+              onClick={() => {
+                stopGeminiAudio();
+                hush();
+                startSecondChance({
+                  game: { startFen: loadedFenStart, moves, details: currentDetails }, played,
+                  side: triesAgain, from: wentWrongAt, rating: maiaFor(currentDetails?.[triesAgain].rating),
+                });
+              }}
+              className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              Second chance: play on as {sideName(triesAgain, currentDetails)} from move {getMoveNumber(wentWrongAt)}
             </button>
           )}
         </>)}
@@ -2419,7 +2518,42 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           )}
  
           {/* Tabs for PGN/FEN or Play vs AI Panel */}
-          {gameMode === 'play' ? (
+          {gameMode === 'play' && secondChance ? (
+            <div className="flex flex-col gap-4">
+              <h2 className="text-base font-semibold text-brand-ink pr-10">Second chance</h2>
+              <p className="text-sm text-brand-body leading-relaxed wrap-anywhere">
+                You play {secondChance.side}. Last time it was{' '}
+                <b className="text-brand-ink">
+                  {moveLabel(secondChance.game.moves[secondChance.from - 1]?.fen ?? secondChance.game.startFen, secondChance.game.moves[secondChance.from].san)}
+                </b>. Find something better, and finish the game.
+              </p>
+              <p className="text-sm text-brand-body leading-relaxed">
+                Your opponent is <a href="https://maiachess.com" target="_blank" rel="noopener noreferrer" className="text-brand-accent underline underline-offset-2">Maia</a>,
+                {' '}which learned to play from Lichess games of players rated about {secondChance.rating}. It makes the mistakes they make.
+              </p>
+              {maiaFailed && (
+                <p role="alert" className="text-sm text-brand-danger">
+                  Maia couldn't be loaded. Check your connection.{' '}
+                  <button onClick={() => setMaiaFailed(false)} className="min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer">Try again</button>
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-3 border-t border-brand-hairline">
+                {[
+                  { label: 'Start over', onClick: () => startSecondChance(secondChance) },
+                  ...(gameStatus === 'active' ? [{ label: 'Resign', onClick: handleResign }] : []),
+                  { label: 'Back to your game', onClick: () => leaveSecondChance(secondChance) },
+                ].map(({ label, onClick }) => (
+                  <button
+                    key={label}
+                    onClick={onClick}
+                    className="min-h-11 px-4 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : gameMode === 'play' ? (
             <div className="flex flex-col gap-5">
               <h3 className="text-xs font-mono font-bold text-brand-ink uppercase tracking-wider select-none">
                 Play vs AI Setup
