@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { SITES, playerId, type Site } from '../lib/import';
 import { rememberedGames, type Summary } from '../lib/memory';
 import { loadPlayer } from '../lib/player';
 import { FEWEST_GAMES, season, SEASON_LENGTH } from '../lib/season';
+import HistoryFile from './HistoryFile';
 
 const OUTCOME = {
   Won: { letter: 'W', color: 'bg-emerald-700 text-white' },
@@ -23,7 +24,7 @@ const LINK = 'focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible
 
 // The last games of a player as a story. It only reads what the browser remembers.
 export default function Season() {
-  const all = useMemo(rememberedGames, []);
+  const [all, setAll] = useState(rememberedGames);
   const players = [...new Set([...all].reverse().map(({ player }) => player))]; // who played last comes first
   const [chosen, setChosen] = useState(() => {
     const saved = loadPlayer();
@@ -32,6 +33,12 @@ export default function Season() {
   });
   const games = all.filter(({ player }) => player === chosen);
   const story = season(games);
+
+  const showLoaded = (player: string | null) => {
+    const loaded = rememberedGames();
+    setAll(loaded);
+    setChosen((now) => player ?? now ?? loaded.at(-1)?.player);
+  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -92,6 +99,8 @@ export default function Season() {
           {!story.chapters.length && <p className="text-base text-brand-body">No story stands out yet. A few more games will change that.</p>}
         </>
       )}
+
+      <HistoryFile player={all.length ? chosen : null} onLoad={showLoaded} />
     </div>
   );
 }
