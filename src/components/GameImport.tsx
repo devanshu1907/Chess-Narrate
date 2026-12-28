@@ -19,7 +19,7 @@ const formatDate = (time: number) => new Date(time).toLocaleDateString(undefined
 
 // One box for a username, a game, a position or a Lichess link. A username lists the latest games to pick from.
 export default function GameImport({ inputId, samplePgn, initialGames, onPgn, onFen, onShared }: Props) {
-  const [site, setSite] = useState<Site>(() => loadPlayer()?.site ?? 'chesscom');
+  const [site, setSite] = useState<Site>(() => loadPlayer()?.site ?? (window.location.hash === '#open-lichess' ? 'lichess' : 'chesscom'));
   const [text, setText] = useState(() => loadPlayer()?.name ?? '');
   const [games, setGames] = useState<ImportedGame[]>(initialGames);
   const [pickedId, setPickedId] = useState('');

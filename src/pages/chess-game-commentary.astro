@@ -1,0 +1,56 @@
+---
+import Guide from '../layouts/Guide.astro';
+import { commentate } from '../lib/commentary';
+import { moveLabel } from '../lib/endCard';
+import { openShowcase } from '../lib/showcase';
+import { STYLE_MENU } from '../lib/styleList';
+
+// What the commentators really say about the Opera Game, so this page can't promise more than they do
+const game = openShowcase();
+const moments = commentate(game).slice(-4).map(({ index, caller, analyst }) => ({
+	move: moveLabel(index ? game.moves[index - 1].fen : game.startFen, game.moves[index].san),
+	caller,
+	analyst,
+}));
+const others = STYLE_MENU.slice(1).map(({ name }) => name);
+---
+
+<Guide
+	title="Chess Commentary Generator for Your Games | ChessNarrate"
+	description="Turn any chess game into live commentary with two voices. Paste a PGN or type a username, then watch it, listen to it, or save a short clip. Free, no login."
+	heading="Turn any chess game into live commentary"
+	intro="Give it a game, and two commentators call it. One says what happens, the other explains why it matters."
+	action="Hear my game"
+>
+	<h2>What it sounds like</h2>
+	<p>This is how they call the end of Paul Morphy's Opera Game from 1858. The words come straight from the site.</p>
+	<dl class="flex flex-col gap-4 border-l-2 border-brand-accent pl-4">
+		{moments.map(({ move, caller, analyst }) => (
+			<div>
+				<dt class="text-sm font-mono">{move}</dt>
+				<dd><strong>Caller:</strong> {caller}</dd>
+				<dd><strong>Analyst:</strong> {analyst}</dd>
+			</div>
+		))}
+	</dl>
+	<p><a href="/" class="text-brand-accent underline underline-offset-4">Watch the whole Opera Game</a> on the homepage.</p>
+
+	<h2>Which games can I use?</h2>
+	<p>
+		Any game of standard chess. Type a Chess.com or Lichess username, paste a link to a Lichess game, or paste a PGN from a club game or a tournament.
+	</p>
+
+	<h2>What can I do with it?</h2>
+	<ul>
+		<li><strong>Watch it</strong> as a broadcast that slows down for the big moves.</li>
+		<li><strong>Listen to it</strong> like a radio show, with the positions described in words.</li>
+		<li><strong>Save a short clip</strong> of the key moment as a tall video, if your browser can record one.</li>
+		<li><strong>Send a link.</strong> It opens on the show, told from the side you choose.</li>
+		<li><strong>Change the style.</strong> There is also: {others.join(', ')}.</li>
+	</ul>
+
+	<h2>Do the commentators make things up?</h2>
+	<p>
+		They are built not to. The engine scores each position and our code writes down what the move did: what it took, what it attacks and what it left without a defender. The commentators' lines are written in advance, and their blanks are filled in with those facts only. The engine is a small one that thinks briefly, so its opinion of a move can still differ from a stronger one.
+	</p>
+</Guide>

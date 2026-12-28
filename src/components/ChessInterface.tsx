@@ -99,7 +99,7 @@ interface SecondChance {
 
 export default function ChessInterface({ styles, isSharedGame = false }: Props) {
   const look = useLook();
-  const [hasStarted, setHasStarted] = useState(false);
+  const [hasStarted, setHasStarted] = useState(() => !isSharedGame && window.location.hash.startsWith('#open')); // the guides link to the box
   // The game in the page's address, until the visitor asks for the full board. Null if the link is broken.
   const [greeting, setGreeting] = useState(() => {
     if (!isSharedGame) return null;
