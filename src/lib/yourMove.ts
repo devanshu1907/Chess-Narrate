@@ -1,4 +1,5 @@
 // The moments when the commentators stop and the viewer plays
+import { Chess } from 'chess.js';
 import type { YOUR_MOVE } from '../data/lines';
 import type { Beat, BeatGame } from './beats';
 import { moveFacts } from './facts';
@@ -37,6 +38,17 @@ const positionBefore = (game: BeatGame, index: number) => (index === 0 ? game.st
 export function isEngineChoice(game: BeatGame, index: number, { san, from, to }: { san: string; from: string; to: string }) {
   const promotion = san.match(/=([QRBN])/)?.[1].toLowerCase() ?? '';
   return game.bestMovesCache[positionBefore(game, index)] === from + to + promotion;
+}
+
+// The engine's choice before a move, as text like "Qxf7#". Empty if there is none.
+export function engineChoice(game: BeatGame, index: number): string {
+  const fen = positionBefore(game, index);
+  const best = game.bestMovesCache[fen];
+  try {
+    return best ? new Chess(fen).move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] }).san : '';
+  } catch {
+    return '';
+  }
 }
 
 export interface Attempt {
