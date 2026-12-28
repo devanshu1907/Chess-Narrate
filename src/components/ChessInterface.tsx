@@ -27,9 +27,11 @@ import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
-import { hushLines, sayLine } from '../lib/cloudVoices';
+import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
-import { isNarratorLine, NARRATOR } from '../data/narratorLines';
+import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality } from '../data/narratorLines';
+import { commentOn } from '../lib/narrator';
+import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -95,11 +97,11 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [evalQueue, setEvalQueue] = useState<string[]>([]); // positions waiting for their quick look
   
   // Settings & Narration State
-  const [narratorPersonality, setNarratorPersonality] = useState<'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'>('sarcastic');
+  const [narratorPersonality, setNarratorPersonality] = useState<Personality>('sarcastic');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [useGemini, setUseGemini] = useState(false);
   const speechRef = useRef(0); // goes up when the narrator stops, so a voice that answers late stays quiet
-  const [narratorText, setNarratorText] = useState(NARRATOR.greeting);
+  const [narratorText, setNarratorText] = useState(GREETING);
   const [displayedNarration, setDisplayedNarration] = useState('');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -652,6 +654,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const stopSpeaking = () => {
     speechRef.current++;
     stopGeminiAudio();
+    skipRecording();
     hushLines();
     hush();
     setIsPlayingAudio(false);
@@ -686,17 +689,14 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
           setTtsErrorMessage(err.message || String(err));
           fallbackSpeak(cleanText);
         });
-    } else if (isNarratorLine(text)) {
-      // The commentators' better voice, or the browser's if that one can't
+    } else {
+      // A recording if there is one, or else the browser's voice
       setIsPlayingAudio(true);
-      sayLine('analyst', text).then((wasSaid) => {
+      sayRecorded(narratorPersonality, text).then((wasSaid) => {
         if (speech !== speechRef.current) return; // stopped, or something else is being said
         setIsPlayingAudio(false);
         if (!wasSaid) fallbackSpeak(cleanText);
       });
-    } else {
-      // Otherwise use fallback local browser speech synthesis
-      fallbackSpeak(cleanText);
     }
   };
 
@@ -755,7 +755,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     lastNarratedQualityRef.current = verdict;
 
     if (currentMoveIndex === -1) {
-      setNarratorText(NARRATOR.ready);
+      setNarratorText(READY);
       lastNarratedFenRef.current = activeFen;
       lastSettingsRef.current = { personality: narratorPersonality, useGemini };
       return;
@@ -814,16 +814,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
           isDraw
         );
       } else {
-        response = getWittyCritique(move, narrationQuality as any, change, narratorPersonality);
-        if (isDraw) {
-          const drawComments = {
-            sarcastic: " And it's a draw. Neither of you could find a way to win. Fascinating.",
-            supportive: " The game ended in a draw! A very hard-fought battle by both sides.",
-            grandmaster: " Draw. The position is completely simplified or drawn by rule. Standard resolution.",
-            pirate: " Shiver me timbers, it's a draw! No loot for either of us today!"
-          };
-          response += drawComments[narratorPersonality] || drawComments.sarcastic;
-        }
+        response = commentOn(move, narrationQuality, narratorPersonality);
+        if (isDraw) response += ` ${DRAW[narratorPersonality]}`;
       }
 
       if (narrationId === narrationIdRef.current) {
@@ -976,14 +968,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     playSound('end');
     setIsPlaying(false);
     
-    const resignationComments = {
-      sarcastic: "Folding the tent already? I suppose saving yourself the embarrassment is a strategy.",
-      supportive: "It was a tough game, but resigning shows great respect and sportsmanship. Let's analyze and improve!",
-      grandmaster: "A standard decision. The position was lost positional chess. Resignation is the proper etiquette here.",
-      pirate: "Arrr! Ye raised the white flag! Safe voyage back to land, matey!"
-    };
-    
-    const comment = resignationComments[narratorPersonality] || resignationComments.sarcastic;
+    const comment = RESIGNED[narratorPersonality];
     setNarratorText(comment);
     if (autoSpeak) speakText(comment);
   };
@@ -2505,267 +2490,6 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 }
 
 // ==========================================
-// WITTY NARRATOR COMMENTS LOCAL ENGINE
-// ==========================================
-function getWittyCritique(
-  move: MoveItem, 
-  quality: 'only_move' | 'brilliant' | 'blunder' | 'mistake' | 'dubious' | 'interesting' | 'unclear' | 'excellent' | 'best' | 'good', 
-  change: number,
-  personality: 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'
-) {
-  if (move.san.includes('#')) {
-    const checkmateComments = {
-      sarcastic: [
-        `And that's checkmate. Game over. Go read a book or something.`,
-        `Checkmate. The king is dead, long live the king. Or in this case, just go to the next game.`
-      ],
-      supportive: [
-        `Checkmate! What a beautifully played game. Well done!`,
-        `And there is checkmate! A brilliant finish to a wonderful game.`
-      ],
-      grandmaster: [
-        `Checkmate. A well-executed mating net. The game is concluded.`,
-        `Checkmate. The defense collapsed under precise calculation.`
-      ],
-      pirate: [
-        `Checkmate, matey! The ship has sunk to the bottom of the sea!`,
-        `Ahoy! Checkmate! The enemy captain has surrendered his sword!`
-      ]
-    };
-    const list = checkmateComments[personality] || checkmateComments.sarcastic;
-    const hash = (move.san.charCodeAt(0) || 0) + (move.san.charCodeAt(move.san.length - 1) || 0) + quality.length;
-    return list[hash % list.length];
-  }
-
-  const pieceName = {
-    p: 'Pawn',
-    n: 'Knight',
-    b: 'Bishop',
-    r: 'Rook',
-    q: 'Queen',
-    k: 'King'
-  }[move.piece] || 'piece';
-
-  const isCapture = move.san.includes('x');
-  const isCheck = move.san.includes('+');
-
-  const sarcasticComments = {
-    blunder: [
-      `Wait, did you move your ${pieceName} there as a donation, or is this charity work?`,
-      `Ah, the rare 'surrender the ${pieceName}' gambit. Let's see how that pays off.`,
-      `Oh! The ${pieceName} decided to visit the shadow realm. Bon voyage!`,
-      `Stockfish is currently compiling a report on how that move was mathematically a disaster.`,
-      `Is this a new style of chess where the goal is to lose all your pieces? Because you're winning at it.`,
-      `Walking a ${pieceName} straight into the guillotine. How noble.`,
-      `I've seen random number generators play more sensible moves than that.`
-    ],
-    mistake: [
-      `Not quite a disaster, but the engine is definitely shaking its virtual head.`,
-      `That ${pieceName} move is a bit questionable. You might want to double-check your calculations.`,
-      `You had better options, but I suppose this one keeps the game... interesting.`,
-      `Giving your opponent a free pass. How generous of you!`
-    ],
-    dubious: [
-      `Questionable. Very questionable. Are you setting a trap or just hoping for a miracle?`,
-      `The engine is squinting at this move. It smells like a blunder, but feels like hope.`,
-      `A bit sketchy. If your opponent has eyes, you might be in trouble.`
-    ],
-    interesting: [
-      `Ambitious! It's not objectively correct, but it definitely makes things messy.`,
-      `Speculative play. You're throwing gas on the fire, let's see who gets burned.`,
-      `Bold choice. You've complicated the position. I hope you have a plan.`
-    ],
-    unclear: [
-      `A complete mess. The engine says it's equal, but nobody has any idea what's going on.`,
-      `Dynamically balanced chaos. Good luck navigating this minefield.`,
-      `Equal evaluation, but the tension on this board is off the charts.`
-    ],
-    excellent: [
-      `A very strong alternative. Not the engine's favorite, but highly respectable.`,
-      `Excellent choice. You're keeping the pressure on with high-level positional play.`,
-      `Very nice. The engine nods in approval of your strategic alternative.`
-    ],
-    best: [
-      `Exactly what the doctor ordered. The absolute best move in the position.`,
-      `Spot on! You found the top engine recommendation.`,
-      `Perfect precision. The engine has nothing to complain about.`
-    ],
-    good: [
-      `Solid move. Keeps the pressure on.`,
-      `Good positional play. No complaints from the engine.`,
-      `Keeping it simple and effective. A sensible choice.`
-    ],
-    only_move: [
-      `Well, it's not like you had a choice. Literally.`,
-      `Congratulations on finding the single legal move on the board. Groundbreaking.`,
-      `A forced move. Even a random number generator would have got this one right.`
-    ],
-    brilliant: [
-      `Wait, did your mouse slip, or are you actually a genius?`,
-      `A sacrifice? The engine is calculating if you're a madman or a mastermind.`,
-      `Oh! A move so brilliant even I didn't see it coming. Don't let it go to your head.`,
-      `Stockfish is crying tears of joy in binary. Exceptional find!`
-    ]
-  };
-
-  const grandmasterComments = {
-    blunder: [
-      `In my seventy years of chess, I have rarely seen a ${pieceName} misplaced so spectacularly.`,
-      `This is a severe tactical oversight. You completely missed the opponent's counter-attack.`,
-      `A rookie mistake. Grandmasters would resign on the spot after that blunder.`,
-      `You've completely compromised your king safety. A direct path to checkmate.`
-    ],
-    mistake: [
-      `A strategic error. You've given up control of the center.`,
-      `This creates a long-term weakness in your pawn structure.`,
-      `A passive choice. In this position, you must play dynamically.`
-    ],
-    dubious: [
-      `A questionable decision. A disciplined opponent will easily exploit this opening.`,
-      `A speculative choice. Against a strong defender, this will only lead to weakness.`
-    ],
-    interesting: [
-      `An ambitious attempt to complicate the game. Speculative, but highly testing.`,
-      `A bold choice. It creates tactical imbalances that require precise calculation.`
-    ],
-    unclear: [
-      `The position remains highly complex and equal. Neither side has established a clear path.`,
-      `A double-edged position. The evaluation is balanced, but the play is extremely delicate.`
-    ],
-    excellent: [
-      `A highly favorable alternative. Positional accuracy is very high here.`,
-      `Excellent positional squeeze. Maintaining a strong grip on the key squares.`
-    ],
-    best: [
-      `The most precise continuation. The engine's top choice, maintaining absolute control.`,
-      `Superb accuracy. Finding the required move to press the advantage.`
-    ],
-    good: [
-      `A standard, correct developmental move.`,
-      `A sensible trade. Maintains positional equilibrium.`
-    ],
-    only_move: [
-      `A forced response. There was no escape route to avoid the threat.`,
-      `When the king is under check, the path is narrow. This was the only legal option.`
-    ],
-    brilliant: [
-      `A profound, highly intuitive sacrifice. This reminds me of Tal's finest combinations.`,
-      `Extraordinary vision! This move completely disrupts the opponent's defensive structure.`,
-      `Brilliant tactical execution. The sacrifice is fully justified by the dynamic compensation.`
-    ]
-  };
-
-  const pirateComments = {
-    blunder: [
-      `Shiver me timbers! Ye just threw yer own ${pieceName} straight to the sharks!`,
-      `Arrr! The captain is weeping! Ye walked yer own crewmate off the plank!`,
-      `Ahoy! That move was absolute mutiny! The engine is ready to abandon ship!`,
-      `Blimey! You've left yer treasures wide open for the takin'!`
-    ],
-    mistake: [
-      `Avast! Ye lost yer bearings with that ${pieceName} move!`,
-      `Ye had a treasure map and ye chose to dig in the mud instead!`
-    ],
-    dubious: [
-      `A sketchy course ye're sailing. Ye might be heading straight for a sandbar!`,
-      `Avast! That move looks like trouble. Are ye trying to bluff the navy?`
-    ],
-    interesting: [
-      `A bold maneuver! Complications ahead! Prepare the cannons!`,
-      `Speculative sailing, matey! It's risky, but it makes for a grand battle!`
-    ],
-    unclear: [
-      `Stormy waters ahead! The map is blank and the compass is spinning!`,
-      `Balanced on the edge of the blade! A wild sea fight!`
-    ],
-    excellent: [
-      `A fine alternative course! Squeezing them hard!`,
-      `Excellent sailing. Ye're keeping the pressure on their hull!`
-    ],
-    best: [
-      `The captain's choice! The absolute best line to plunder their loot!`,
-      `A bullseye shot! Exactly what was needed!`
-    ],
-    good: [
-      `Solid sailing, matey. Keep yer eyes on the horizon.`,
-      `Ye've secured the deck. A fine crewman's move.`
-    ],
-    only_move: [
-      `Ye had yer back to the mast! There was only one escape route!`,
-      `Only one plank to walk, matey! No other choice!`
-    ],
-    brilliant: [
-      `Shiver me timbers! A legendary strike of genius! The crew is cheering!`,
-      `Arrr! A brilliant sacrifice! Ye've out-navigated them completely!`
-    ]
-  };
-
-  const supportiveComments = {
-    blunder: [
-      `Oh no! That was a tricky position. It's okay, we learn from our blunders!`,
-      `Oops! Don't worry, even grandmasters overlook things. Let's see how we can defend now!`,
-      `A tough break. Let's try to focus on piece coordination and keep fighting!`
-    ],
-    mistake: [
-      `A small slip. Let's take a deep breath and look for ways to protect your pieces next turn.`,
-      `Not the easiest move to find. You've got this, just stay focused!`
-    ],
-    dubious: [
-      `A little risky, but we can work with this! Let's stay focused on defense.`,
-      `A questionable path, but don't worry. Let's see how we can defend together.`
-    ],
-    interesting: [
-      `That's a very creative idea! It makes the game interesting, let's see how it goes!`,
-      `A bold and ambitious move. I love the creativity you're showing!`
-    ],
-    unclear: [
-      `A very complex and balanced position. Take your time, you're doing great!`,
-      `The game is equal but very dynamic. Trust your instincts!`
-    ],
-    excellent: [
-      `Excellent alternative! You're playing really solid chess.`,
-      `A wonderful choice. That keeps your position very strong.`
-    ],
-    best: [
-      `Perfect! You found the absolute best move in the position. Excellent job!`,
-      `Spot on! That was the engine's top choice. Keep up the great work!`
-    ],
-    good: [
-      `Great job, very solid move.`,
-      `Nice and steady. You're doing great!`
-    ],
-    only_move: [
-      `A forced move, but you played it correctly. Good job staying calm!`,
-      `That was the only legal move. Well done finding it under pressure!`
-    ],
-    brilliant: [
-      `Oh my! That is an absolutely brilliant move! What incredible vision!`,
-      `Wow! You found a beautiful piece sacrifice. That was amazing!`
-    ]
-  };
-
-  let list = (sarcasticComments[quality] || sarcasticComments.good) as string[];
-  if (personality === 'grandmaster') list = (grandmasterComments[quality] || grandmasterComments.good) as string[];
-  else if (personality === 'pirate') list = (pirateComments[quality] || pirateComments.good) as string[];
-  else if (personality === 'supportive') list = (supportiveComments[quality] || supportiveComments.good) as string[];
-
-  // Pick pseudo-random comment based on move details to keep it deterministic but varied
-  const hash = (move.san.charCodeAt(0) || 0) + (move.san.charCodeAt(move.san.length - 1) || 0) + quality.length;
-  const index = hash % list.length;
-  let comment = list[index];
-
-  // Post-processing for specific events
-  if (quality === 'blunder' && isCapture) {
-    comment += ` And doing it while capturing? Double the confusion.`;
-  }
-  if (isCheck && (quality === 'excellent' || quality === 'best' || quality === 'good')) {
-    comment += ` Check is always nice to see!`;
-  }
-
-  return comment;
-}
-
-// ==========================================
 // GEMINI API NARRATOR CALLER
 // ==========================================
 // Sends one prompt and returns the reply. maxOutputTokens also counts the model's thinking, so leave
@@ -2802,7 +2526,7 @@ async function generateGeminiCommentary(
   quality: string,
   change: number,
   bestMove: string,
-  personality: 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate',
+  personality: Personality,
   apiKey: string,
   isCheckmate = false,
   isDraw = false
@@ -2840,6 +2564,6 @@ Keep it under 25 words. Do not use FEN, centipawns, or technical coordinates in 
   } catch (error: any) {
     console.error("Gemini API Error:", error);
     // Fall back to local witty commentary engine on failure
-    return `[Gemini Error: ${error.message}]. Fallback: ` + getWittyCritique(move, quality as any, change * 100, personality);
+    return `[Gemini Error: ${error.message}]. Fallback: ` + commentOn(move, quality as CommentQuality, personality);
   }
 }
