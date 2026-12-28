@@ -126,6 +126,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [gameStatus, setGameStatus] = useState<'active' | 'checkmate' | 'draw' | 'stalemate' | 'resigned'>('active');
   const [aiEngineStatus, setAiEngineStatus] = useState<'idle' | 'loading' | 'ready' | 'thinking'>('idle');
+  const [aiFailed, setAiFailed] = useState(false); // the opponent's engine didn't start, or never sent its move
 
   // Chess board/moves state
   const [positionFen, setPositionFen] = useState(SAMPLE_FEN);
@@ -207,20 +208,23 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
   const startAiEngine = () => {
-    const aiWorker = openEngine();
+    const aiWorker = openEngine(() => {
+      if (aiWorkerRef.current === aiWorker) setAiFailed(true);
+    });
     aiWorkerRef.current = aiWorker;
+    setAiFailed(false);
     setAiEngineStatus('loading');
 
     aiWorker.onmessage = (e: MessageEvent) => {
       const line = e.data;
-      if (line === 'readyok') {
-        setAiEngineStatus('ready');
-      }
+      setAiEngineStatus(prev => prev === 'loading' ? 'ready' : prev); // whatever it says, it runs
+      if (line === 'readyok') setAiFailed(false); // it was only slow
 
       // Parse bestmove from AI worker
       const bestmoveMatch = line.match(/^bestmove\s+(\S+)/);
       if (bestmoveMatch) {
         const bestMove = bestmoveMatch[1];
+        setAiFailed(false);
         handleAiBestMoveRef.current(bestMove);
       }
     };
@@ -228,6 +232,24 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     aiWorker.postMessage('uci');
     aiWorker.postMessage('isready');
     return aiWorker;
+  };
+
+  // An opponent that runs but doesn't send its move has failed too. One that is still loading has longer: see openEngine.
+  useEffect(() => {
+    if (!isAiThinking || secondChance || aiEngineStatus === 'loading') return;
+    const tooLong = setTimeout(() => {
+      report('engine');
+      setAiFailed(true);
+    }, NO_ANSWER);
+    return () => clearTimeout(tooLong);
+  }, [isAiThinking, secondChance, aiEngineStatus]);
+
+  // Replace the broken opponent. The effect that asks for its move then asks the new one.
+  const restartAiEngine = () => {
+    aiWorkerRef.current?.terminate();
+    aiWorkerRef.current = null;
+    setAiFailed(false);
+    setIsAiThinking(false);
   };
 
   // Stop both engines and any sound when leaving the page
@@ -524,6 +546,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Apply AI move on the board
   const applyAiMove = (bestMove: string) => {
+    if (!isAiThinking) return; // too late: the game was left while it was thinking
     if (bestMove === '(none)' || bestMove === 'none') {
       // AI has no moves, probably checkmate or stalemate
       return;
@@ -611,6 +634,10 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
         break;
     }
 
+    if (aiFailed) { // a new game after a failure gets a new engine
+      aiWorkerRef.current?.terminate();
+      aiWorkerRef.current = null;
+    }
     const aiWorker = aiWorkerRef.current ?? startAiEngine();
     aiWorker.postMessage(`setoption name Skill Level value ${skillLevel}`);
     aiWorker.postMessage(`position fen ${tempChess.fen()}`);
@@ -619,9 +646,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     const delay = aiDifficulty === 'easy' ? 400 : (aiDifficulty === 'medium' ? 800 : 0);
     
     setTimeout(() => {
-      if (aiWorkerRef.current) {
-        aiWorkerRef.current.postMessage(`go depth ${depth}`);
-      }
+      aiWorker.postMessage(`go depth ${depth}`); // not to the engine that may have replaced it
     }, delay);
   };
 
@@ -643,7 +668,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     if (!isPlayersTurn && !tempChess.isGameOver()) {
       triggerAiMove(moves, currentMoveIndex);
     }
-  }, [currentMoveIndex, moves, gameMode, gameStatus, actualPlayerColor, aiDifficulty, secondChance, maiaFailed]);
+  }, [currentMoveIndex, moves, gameMode, gameStatus, actualPlayerColor, aiDifficulty, secondChance, maiaFailed, aiFailed]);
 
 
   // Clear autoplay on unmount
@@ -2401,7 +2426,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         
         {/* Engine Status Bar */}
         <div className="flex justify-between w-full max-w-[500px] mt-2 px-1 text-[11px] font-mono text-brand-body select-none">
-          {gameMode === 'play' ? (
+          {gameMode === 'play' && aiFailed && isAiThinking && !secondChance ? (
+            <p role="alert" className="font-sans text-sm text-brand-danger">
+              The computer opponent isn't answering. Check your connection.{' '}
+              <button onClick={restartAiEngine} className="min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer">Try again</button>
+            </p>
+          ) : gameMode === 'play' ? (
             <>
               <span>Mode: <span className="text-brand-ink">{secondChance ? `Second chance, against Maia ${secondChance.rating}` : 'Play vs AI'}</span></span>
               {isAiThinking ? (
