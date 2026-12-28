@@ -61,6 +61,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Link Previews**: A shared link shows the players' names and the position before the turning point in chat apps. Two small Cloudflare functions in `functions/` do this.
 * **Styles and Languages**: The broadcast and the radio can tell a game as a football final, a boxing match or a nature documentary, or in Spanish. Each one is a text file in `src/data/styles`, and its README explains how to add another without any code.
 * **A Memory**: Each analysed game from a username leaves a small summary in the browser. In the next one, the commentators can mention it: a knight left on the same square again, another time scramble, or how this opening went before.
+* **An Early Tap**: The broadcast button shows how far the analysis is. Press it at any time, and the show starts by itself when it is ready.
 * **Season**: `/season` tells the last 20 remembered games as a story, such as the best win, the comeback and the opening that keeps winning or losing. Every chapter links to its games.
 * **Danger Sense**: Your own game plays like a film, and you press a button when you feel that something is there. It counts the moments you spotted and the false alarms, then shows what was there.
 * **Second Chance**: Goes back to the move that cost a lost game the most, and finishes it against [Maia](https://maiachess.com), a network that plays like a human near your rating. It runs in your browser (`src/lib/maiaNet.ts`). The networks in `public/maia` are GPL-3.0.

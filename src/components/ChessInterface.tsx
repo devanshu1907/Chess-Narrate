@@ -28,7 +28,7 @@ import Showcase from './Showcase';
 import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
-import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
+import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
@@ -150,6 +150,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // The game being broadcast, as it was when it started
   const [broadcast, setBroadcast] = useState<Show | null>(null);
+  const [wanted, setWanted] = useState<MoveItem[] | null>(null); // the game whose broadcast starts as soon as it's ready. It lapses when the moves change.
   const [radio, setRadio] = useState<Show | null>(null);
   const [danger, setDanger] = useState<{ game: BeatGame; side: Side } | null>(null); // the game played as Danger Sense
   const [isRecording, setIsRecording] = useState(false); // the visitor's own voice over the game
@@ -1479,6 +1480,31 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   const currentShow = { game: currentGame, details: currentDetails, side: fanSide };
 
+  // How ready the broadcast is, in percent
+  const readiness = canBroadcast ? 100
+    : Math.min(99, Math.floor(100 * progressOf(loadedFenStart, moves, { evalCache, depthCache, bestMovesCache, gapCache })));
+  const isWaiting = wanted === moves;
+
+  const watchBroadcast = () => {
+    if (canBroadcast) {
+      startShow(setBroadcast, currentShow, styleId, recallGames());
+      return;
+    }
+    unlockVoices(); // it has to happen during this tap
+    setStyleError('');
+    setWanted(moves);
+    // So nothing is left to download when the scores are in
+    loadBroadcast().catch(() => {});
+    loadStyle(styleId).catch(() => {});
+  };
+
+  // Asked for early, so it starts by itself
+  useEffect(() => {
+    if (!isWaiting || !canBroadcast || gameMode !== 'analysis') return;
+    setWanted(null);
+    watchBroadcast();
+  }, [isWaiting, canBroadcast, gameMode]);
+
   const chooseStyle = (id: string) => {
     setStyleId(id);
     saveChoice(STYLE_KEY, id);
@@ -2341,12 +2367,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>}
           {styleError && <p role="alert" className="mt-2 w-full max-w-[500px] text-sm text-brand-danger">{styleError}</p>}
           <button
-            onClick={() => startShow(setBroadcast, currentShow, styleId, recallGames())}
-            disabled={!canBroadcast}
-            className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
+            onClick={watchBroadcast}
+            className="relative overflow-hidden mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer"
           >
-            {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
+            {/* The part that isn't ready is darker */}
+            <span aria-hidden="true" className="absolute inset-y-0 right-0 bg-black/40 transition-[width] duration-300" style={{ width: `${100 - readiness}%` }} />
+            <span className="relative">
+              {canBroadcast ? 'Watch the broadcast' : isWaiting ? `Starting soon… ${readiness}% ready` : `Watch the broadcast (${readiness}% ready)`}
+            </span>
           </button>
+          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
           {canBroadcast && (
             <button
               onClick={() => startShow(setRadio, currentShow, styleId, recallGames())}
@@ -2374,6 +2404,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                 setIsPlaying(false);
                 stopGeminiAudio();
                 hush();
+                setWanted(null); // it would open on top of the recorder
                 setIsRecording(true);
               }}
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
