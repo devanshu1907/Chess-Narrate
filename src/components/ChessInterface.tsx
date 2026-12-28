@@ -39,6 +39,7 @@ import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
+import { copyText, hasShareMenu, sendLink } from '../lib/sendLink';
 import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -1518,18 +1519,15 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     loadStyle(id).catch(() => {}); // it tries again when the show starts
   };
 
-  // Helper to copy FEN or PGN to clipboard
-  const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
-    const textToCopy = type === 'fen' ? positionFen
-      : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
-        canBroadcast ? turningPoint(gradedGame)?.index : undefined, styleId);
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(textToCopy).then(() => {
-        setCopiedText(type);
-        setTimeout(() => setCopiedText(null), 2000);
-      }, () => window.prompt('Copy this:', textToCopy)); // the browser wouldn't let us copy
-    }
+  // Copies the FEN or PGN, and sends the link
+  const handleCopyText = async (type: 'fen' | 'pgn' | 'link') => {
+    const isCopied = type === 'link'
+      ? await sendLink(shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
+        canBroadcast ? turningPoint(gradedGame)?.index : undefined, styleId))
+      : await copyText(type === 'fen' ? positionFen : getMovesText());
+    if (!isCopied) return;
+    setCopiedText(type);
+    setTimeout(() => setCopiedText(null), 2000);
   };
 
   // Highlight squares from the last move based on move quality
@@ -2797,7 +2795,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     onClick={() => handleCopyText('link')}
                     className="px-3 py-1.5 rounded-sm text-xs font-mono font-bold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity cursor-pointer shadow-lvl1"
                   >
-                    {copiedText === 'link' ? 'Copied link!' : 'Copy link'}
+                    {copiedText === 'link' ? 'Copied link!' : hasShareMenu() ? 'Share link' : 'Copy link'}
                   </button>
                   <button
                     onClick={() => handleCopyText('pgn')}

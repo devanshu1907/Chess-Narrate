@@ -3,6 +3,7 @@ import type { PieceRenderObject } from 'react-chessboard';
 import type { Beat, BeatGame } from '../lib/beats';
 import { endCard } from '../lib/endCard';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
+import { hasShareMenu, sendLink } from '../lib/sendLink';
 import { shareLink } from '../lib/share';
 import { CLASSIC, type Style } from '../lib/style';
 
@@ -27,15 +28,12 @@ export default function EndCard({ game, beats, details, side, style, pieces, onR
 
   const turningIndex = beats.find(({ reasons }) => reasons.includes('turning_point'))?.index;
 
-  const copyLink = async (theirSide: Side) => {
-    const link = shareLink(window.location.origin, game, details, theirSide, turningIndex, style.id);
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(theirSide);
-      setTimeout(() => setCopied(null), 2000);
-    } catch {
-      window.prompt('Copy this:', link); // the browser wouldn't let us copy
-    }
+  const send = hasShareMenu() ? 'Send' : 'Copy';
+
+  const sendTheirs = async (theirSide: Side) => {
+    if (!await sendLink(shareLink(window.location.origin, game, details, theirSide, turningIndex, style.id))) return;
+    setCopied(theirSide);
+    setTimeout(() => setCopied(null), 2000);
   };
 
   const heading = 'text-sm text-brand-body';
@@ -77,14 +75,14 @@ export default function EndCard({ game, beats, details, side, style, pieces, onR
       </div>
 
       <div>
-        <h4 className={heading}>{style === CLASSIC ? 'Same game, two stories. Copy a link:' : `Copy a link, told the same way (${style.name}):`}</h4>
+        <h4 className={heading}>{style === CLASSIC ? `Same game, two stories. ${send} a link:` : `${send} a link, told the same way (${style.name}):`}</h4>
         <div className="mt-2 grid grid-cols-2 gap-2">
           {(['white', 'black'] as const).map((option) => (
             // The side they just watched is the one they need least
             <button
               key={option}
-              onClick={() => copyLink(option)}
-              aria-label={copied === option ? undefined : `Copy the link to ${sideName(option, details)}'s side`}
+              onClick={() => sendTheirs(option)}
+              aria-label={copied === option ? undefined : `${send} the link to ${sideName(option, details)}'s side`}
               className={`${button} min-w-0 truncate ${option === side ? quiet : 'border-brand-primary bg-brand-primary text-brand-on-primary hover:opacity-90'}`}
             >
               {copied === option ? 'Link copied' : `For ${sideName(option, details)}`}
