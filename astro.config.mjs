@@ -10,7 +10,7 @@ export default defineConfig({
   integrations: [
     react(),
     sitemap({
-      filter: (page) => !page.includes('/404') && !page.includes('/500'),
+      filter: (page) => !page.includes('/404') && !page.includes('/500') && !page.endsWith('/g/'),
     }),
   ],
   server: {

@@ -1,0 +1,19 @@
+---
+// Opens a game that is packed into the address, like /g/?m=... See src/lib/share.ts
+import Layout from '../layouts/Layout.astro';
+import ChessInterface from '../components/ChessInterface';
+---
+
+<Layout
+	title="A Shared Chess Game | ChessNarrate"
+	description="Someone shared a chess game with you. Step through it with a comment on every move."
+	isSharedGame
+>
+	<section class="max-w-7xl w-full mx-auto flex flex-col gap-6 max-sm:-mt-6">
+		<ChessInterface client:only="react" isSharedGame>
+			<div slot="fallback" class="min-h-[calc(100dvh-8rem)] grid place-items-center">
+				<p class="text-lg text-brand-body">Opening the game…</p>
+			</div>
+		</ChessInterface>
+	</section>
+</Layout>

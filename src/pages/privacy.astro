@@ -15,7 +15,7 @@ import Layout from '../layouts/Layout.astro';
 				Privacy Policy
 			</h1>
 			<p class="text-brand-body text-sm sm:text-base leading-relaxed">
-				Last updated: December 27, 2026.
+				Last updated: December 28, 2026.
 			</p>
 		</div>
 
@@ -27,7 +27,7 @@ import Layout from '../layouts/Layout.astro';
 					1. Your Games Stay on Your Device
 				</h2>
 				<p>
-					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database on our side, and we never receive your games. The one exception is the optional Gemini feature in section 3, which sends moves to Google.
+					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database on our side, and we don't receive your games. There are two exceptions. The optional Gemini feature in section 3 sends moves to Google. And if you use "Copy link", the link itself holds the moves, the players' names and ratings and the result, so whoever has it can see them, and our web host receives them when someone opens it. We don't store them.
 				</p>
 			</div>
 
@@ -36,7 +36,7 @@ import Layout from '../layouts/Layout.astro';
 					2. What Your Browser Stores
 				</h2>
 				<p>
-					We use the browser's <code>localStorage</code> to remember your theme, your board and pieces, your auto-speak setting, the story badges you earn and, if you add one, your Gemini API key. We also use its built-in database (IndexedDB) to save the moves and scores of the last 200 games you analyzed, so opening one again is instant. All of this stays in your browser and is never sent to us. Your Gemini key is sent only to Google, with each Gemini request. Clearing this site's data in your browser removes all of it.
+					We use the browser's <code>localStorage</code> to remember your theme, your board and pieces, your auto-speak setting, the story badges you earn, the last chess username you looked up and, if you add one, your Gemini API key. When you come back to the homepage, your browser asks Chess.com or Lichess for that player's new games. "Forget this name" stops that. We also use its built-in database (IndexedDB) to save the moves and scores of the last 200 games you analyzed, so opening one again is instant. All of this stays in your browser and is never sent to us. Your Gemini key is sent only to Google, with each Gemini request. Clearing this site's data in your browser removes all of it.
 				</p>
 			</div>
 
@@ -54,7 +54,7 @@ import Layout from '../layouts/Layout.astro';
 					4. Analytics and Cookies
 				</h2>
 				<p>
-					We use Google Analytics on every page to count visits and see which pages people use. It sets cookies (their names start with <code>_ga</code>) and sends Google details such as the page address, your browser and device type, and your approximate location. We don't send it your games, and we don't show ads. You can stop it by blocking cookies and scripts from Google Analytics in your browser.
+					We use Google Analytics on every page to count visits and see which pages people use. It sets cookies (their names start with <code>_ga</code>) and sends Google details such as the page address, your browser and device type, and your approximate location. We don't send it your games: when a shared link is opened, we take the game out of the page address first. We don't show ads. You can stop it by blocking cookies and scripts from Google Analytics in your browser.
 				</p>
 			</div>
 
@@ -63,7 +63,7 @@ import Layout from '../layouts/Layout.astro';
 					5. Files From Other Companies
 				</h2>
 				<p>
-					Your browser downloads the fonts from Google Fonts. The chess engine comes from our own site. Like any website you visit, Google and our web host can see your IP address when it does.
+					Your browser downloads the fonts from Google Fonts. The chess engine comes from our own site. If you look up a Chess.com or Lichess username, or open a Lichess link, your browser asks that site for the games, and we never see what you typed. Like any website you visit, Google, our web host and the chess site you pick can see your IP address when it does.
 				</p>
 			</div>
 
