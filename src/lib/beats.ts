@@ -1,5 +1,5 @@
 // The moments worth talking about. The commentators slow down for these and let the rest fly past.
-import { gradeMove, isWhiteToMove, STILL_IN_IT, winChance, type GradedGame, type GradedMove } from './grade';
+import { ERRORS, gradeMove, isWhiteToMove, STILL_IN_IT, winChance, type GradedGame, type GradedMove } from './grade';
 
 export type Reason =
   | 'turning_point' // the error that gave up the most winning chance
@@ -33,8 +33,6 @@ const ONLY_MOVE = 8;
 const CHECKMATE = 20;
 const TIME_TROUBLE = 4; // less than WORTH_IT: a short clock makes a moment bigger, but isn't one by itself
 
-const ERRORS = ['dubious', 'mistake', 'blunder'];
-
 // The error that gave up the most winning chance, or null if nobody has made one
 export function turningPoint(game: GradedGame): { index: number; lost: number } | null {
   let worst: { index: number; lost: number } | null = null;
@@ -46,7 +44,7 @@ export function turningPoint(game: GradedGame): { index: number; lost: number } 
 }
 
 // Under a tenth of the starting time, or 30 seconds in a long game
-function isShortOfTime(clock: number | undefined, startClock: number | undefined) {
+export function isShortOfTime(clock: number | undefined, startClock: number | undefined) {
   return clock !== undefined && startClock !== undefined && clock < Math.min(30, startClock / 10);
 }
 
@@ -55,12 +53,15 @@ function takesBack({ moves }: GradedGame, index: number) {
   return !!last?.san.includes('x') && moves[index].san.includes('x') && moves[index].to === last.to;
 }
 
+// Some PGNs have clocks but don't say what they started from
+export const startClockOf = (game: BeatGame) =>
+  game.startClock ?? game.moves.find((move) => move.clock !== undefined)?.clock;
+
 // The biggest moments, in the order they were played. Moves the engine hasn't scored yet are left out,
 // so ask again when the analysis is done.
 export function findBeats(game: BeatGame): Beat[] {
   const turning = turningPoint(game)?.index;
-  // Some PGNs have clocks but don't say what they started from
-  const startClock = game.startClock ?? game.moves.find((move) => move.clock !== undefined)?.clock;
+  const startClock = startClockOf(game);
 
   const beats = game.moves.flatMap((move, index): Beat[] => {
     const graded = gradeMove(index, game);

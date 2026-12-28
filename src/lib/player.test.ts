@@ -4,7 +4,7 @@ import { forgetPlayer, loadPlayer, newGamesText, savePlayer, sinceWhen } from '.
 
 const at = (day: number, hour = 12) => new Date(2026, 11, day, hour).getTime(); // December 2026
 const game = (endedAt: number): ImportedGame =>
-  ({ id: String(endedAt), pgn: '', userColor: 'white', opponent: 'Ben', outcome: 'Won', speed: 'blitz', endedAt });
+  ({ id: String(endedAt), player: 'lichess:anna', pgn: '', userColor: 'white', opponent: 'Ben', outcome: 'Won', speed: 'blitz', endedAt });
 
 const useStorage = (start: Record<string, string> = {}) => {
   const items = new Map(Object.entries(start));

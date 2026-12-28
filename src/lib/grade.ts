@@ -22,6 +22,8 @@ export interface GradedGame {
   bookMoves?: number; // how many half-moves the game stayed in a known opening (see openings.ts)
 }
 
+export const ERRORS: string[] = ['dubious', 'mistake', 'blunder'];
+
 // Read the side from the position, not the move count: a game can start with Black to move.
 export const isWhiteToMove = (fen: string) => fen.split(' ')[1] !== 'b';
 

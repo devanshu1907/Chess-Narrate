@@ -4,6 +4,7 @@ export type Site = keyof typeof SITES;
 
 export interface ImportedGame {
   id: string;
+  player: string; // see playerId
   pgn: string;
   userColor: 'white' | 'black';
   opponent: string;
@@ -12,6 +13,9 @@ export interface ImportedGame {
   speed: string; // "blitz", "rapid", ...
   endedAt: number; // milliseconds
 }
+
+// "lichess:anna". Neither site cares about capitals.
+export const playerId = (site: Site, name: string) => `${site}:${name.trim().replace(/^@/, '').toLowerCase()}`;
 
 // Its message is written for the visitor
 export class ImportError extends Error {}
@@ -64,6 +68,7 @@ export function fromChesscomMonth(games: ChesscomGame[], user: string): Imported
       const [me, opponent] = userColor === 'white' ? [game.white, game.black] : [game.black, game.white];
       return {
         id: game.url,
+        player: playerId('chesscom', user),
         pgn: game.pgn!,
         userColor,
         opponent: opponent.username,
@@ -118,6 +123,7 @@ export function fromLichess(games: LichessGame[], user: string): ImportedGame[] 
       const opponent = game.players[userColor === 'white' ? 'black' : 'white'];
       return {
         id: game.id,
+        player: playerId('lichess', user),
         pgn: game.pgn!,
         userColor,
         opponent: opponent.user?.name ?? (opponent.aiLevel ? `Computer level ${opponent.aiLevel}` : 'Anonymous'),
