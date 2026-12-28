@@ -4,6 +4,9 @@ dist/
 # generated types
 .astro/
 
+# Cloudflare's local server
+.wrangler/
+
 # dependencies
 node_modules/
 
@@ -16,6 +19,7 @@ pnpm-debug.log*
 # environment variables
 .env
 .env.production
+.dev.vars*
 
 # macOS-specific files
 .DS_Store
@@ -35,6 +39,7 @@ DESIGN.md
 # local test and log files
 dev-server-log.txt
 test-chess.js
+polish-report.txt
 run-dev.js
 
 # evaluation scripts and helper files

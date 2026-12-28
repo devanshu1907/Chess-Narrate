@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../utils/geminiTts';
@@ -8,9 +8,10 @@ import { flushSync } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
+import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
-import { PgnError, readPgn, type GameDetails, type PgnGame } from '../lib/pgn';
+import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
 import { shareLink, unpackGame } from '../lib/share';
 import type { ImportedGame } from '../lib/import';
 import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
@@ -19,13 +20,24 @@ import GameImport from './GameImport';
 import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
 import LookPicker from './LookPicker';
+import Showcase from './Showcase';
 import { useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
+import { ENGINE_URL } from '../lib/engine';
+import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
+import { hushLines } from '../lib/cloudVoices';
+import { hush, unlockVoices } from '../lib/voices';
+import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality } from '../data/narratorLines';
+import { commentOn } from '../lib/narrator';
+import { sayRecorded, skipRecording } from '../lib/recordings';
+import type { BeatGame } from '../lib/beats';
 
-// Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
-const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
+// Downloads after the page, so it doesn't hold up the board
+const loadBroadcast = () => import('./Broadcast');
+const Broadcast = lazy(loadBroadcast);
+const Radio = lazy(() => import('./Radio'));
 
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
@@ -85,10 +97,11 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [evalQueue, setEvalQueue] = useState<string[]>([]); // positions waiting for their quick look
   
   // Settings & Narration State
-  const [narratorPersonality, setNarratorPersonality] = useState<'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'>('sarcastic');
+  const [narratorPersonality, setNarratorPersonality] = useState<Personality>('sarcastic');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [useGemini, setUseGemini] = useState(false);
-  const [narratorText, setNarratorText] = useState("Greetings, commander. Make a move on the board or load a game, and I'll analyze the strategic narrative.");
+  const speechRef = useRef(0); // goes up when the narrator stops, so a voice that answers late stays quiet
+  const [narratorText, setNarratorText] = useState(GREETING);
   const [displayedNarration, setDisplayedNarration] = useState('');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -100,6 +113,11 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [showGameReview, setShowGameReview] = useState(false);
   const [gameReviewText, setGameReviewText] = useState('');
   const [isGeneratingReview, setIsGeneratingReview] = useState(false);
+
+  // The game being broadcast, as it was when it started
+  const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
+  const [radio, setRadio] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
+  const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
 
   // Refs
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -155,10 +173,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
       aiWorkerRef.current = null;
       workerRef.current = null;
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-      stopGeminiAudio();
-      if (typeof window !== 'undefined' && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeaking();
     };
   }, []);
 
@@ -635,15 +650,20 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     return () => { slide.cancel(); };
   }, [chartPathD]);
 
+  // Whichever voice is speaking
+  const stopSpeaking = () => {
+    speechRef.current++;
+    stopGeminiAudio();
+    skipRecording();
+    hushLines();
+    hush();
+    setIsPlayingAudio(false);
+  };
+
   // Speak narrator commentary (TTS)
   const speakText = (text: string) => {
-    // 1. Always stop any ongoing Gemini audio
-    stopGeminiAudio();
-    
-    // 2. Always cancel any ongoing browser speech
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeaking();
+    const speech = speechRef.current;
 
     const cleanText = text
       .replace(/\[.*?\]/g, '') // strip brackets
@@ -654,7 +674,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     
     if (!cleanText) return;
 
-    // 3. If Gemini is enabled and key is available, use Gemini TTS
+    // If Gemini is enabled and key is available, use Gemini TTS
     if (useGemini && geminiApiKey.trim()) {
       setIsPlayingAudio(true);
       speakTextWithGemini(cleanText, narratorPersonality, geminiApiKey)
@@ -670,8 +690,13 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
           fallbackSpeak(cleanText);
         });
     } else {
-      // 4. Otherwise use fallback local browser speech synthesis
-      fallbackSpeak(cleanText);
+      // A recording if there is one, or else the browser's voice
+      setIsPlayingAudio(true);
+      sayRecorded(narratorPersonality, text).then((wasSaid) => {
+        if (speech !== speechRef.current) return; // stopped, or something else is being said
+        setIsPlayingAudio(false);
+        if (!wasSaid) fallbackSpeak(cleanText);
+      });
     }
   };
 
@@ -701,8 +726,12 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
       utterance.rate = 1.05;
     }
     
-    utterance.onend = () => setIsPlayingAudio(false);
-    utterance.onerror = () => setIsPlayingAudio(false);
+    const speech = speechRef.current;
+    const finish = () => {
+      if (speech === speechRef.current) setIsPlayingAudio(false);
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
     
     setIsPlayingAudio(true);
     window.speechSynthesis.speak(utterance);
@@ -726,7 +755,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     lastNarratedQualityRef.current = verdict;
 
     if (currentMoveIndex === -1) {
-      setNarratorText("Ready to analyze. Make a move or choose a historical game to step through the moves.");
+      setNarratorText(READY);
       lastNarratedFenRef.current = activeFen;
       lastSettingsRef.current = { personality: narratorPersonality, useGemini };
       return;
@@ -785,16 +814,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
           isDraw
         );
       } else {
-        response = getWittyCritique(move, narrationQuality as any, change, narratorPersonality);
-        if (isDraw) {
-          const drawComments = {
-            sarcastic: " And it's a draw. Neither of you could find a way to win. Fascinating.",
-            supportive: " The game ended in a draw! A very hard-fought battle by both sides.",
-            grandmaster: " Draw. The position is completely simplified or drawn by rule. Standard resolution.",
-            pirate: " Shiver me timbers, it's a draw! No loot for either of us today!"
-          };
-          response += drawComments[narratorPersonality] || drawComments.sarcastic;
-        }
+        response = commentOn(move, narrationQuality, narratorPersonality);
+        if (isDraw) response += ` ${DRAW[narratorPersonality]}`;
       }
 
       if (narrationId === narrationIdRef.current) {
@@ -812,7 +833,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
   };
 
-  // Opens a game, seen from one side if a side is given
+  // Opens a game, seen and told from one side if a side is given
   const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black') => {
     const loadId = ++loadIdRef.current;
     setIsPlaying(false);
@@ -826,6 +847,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     newGameRef.current = true;
 
     if (color) setBoardOrientation(color);
+    setFanSide(color ?? null);
     setMoves(loadedMoves);
     setLoadedGame(details && { details, moves: loadedMoves });
     setLoadedFenStart(startFen);
@@ -865,7 +887,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   useEffect(() => {
     if (!isSharedGame) return;
     try {
-      openGame(unpackGame(window.location.search));
+      const game = unpackGame(window.location.search);
+      openGame(game, game.side ?? undefined);
     } catch {
       setHasStarted(false);
       setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
@@ -883,6 +906,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
 
     setMoves([]);
     setLoadedGame(null);
+    setFanSide(null);
     setLoadedFenStart(fen);
     setEvalCache({});
     setBestMovesCache({});
@@ -914,6 +938,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     
     setActualPlayerColor(chosenColor);
     setBoardOrientation(chosenColor);
+    setFanSide(chosenColor);
     
     setMoves([]);
     setLoadedGame(null);
@@ -943,14 +968,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     playSound('end');
     setIsPlaying(false);
     
-    const resignationComments = {
-      sarcastic: "Folding the tent already? I suppose saving yourself the embarrassment is a strategy.",
-      supportive: "It was a tough game, but resigning shows great respect and sportsmanship. Let's analyze and improve!",
-      grandmaster: "A standard decision. The position was lost positional chess. Resignation is the proper etiquette here.",
-      pirate: "Arrr! Ye raised the white flag! Safe voyage back to land, matey!"
-    };
-    
-    const comment = resignationComments[narratorPersonality] || resignationComments.sarcastic;
+    const comment = RESIGNED[narratorPersonality];
     setNarratorText(comment);
     if (autoSpeak) speakText(comment);
   };
@@ -1091,22 +1109,9 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
 
   // Find the turning point of the game (the error that gave up the most winning chances)
   const getTurningPoint = () => {
-    let maxDrop = 0;
-    let turningMoveIdx = -1;
-    let turningPlayer = '';
-    
-    moves.forEach((_, idx) => {
-      const qualityInfo = getMoveQualityInfo(idx);
-      if (!qualityInfo || !['dubious', 'mistake', 'blunder'].includes(qualityInfo.quality)) return;
-      
-      if (qualityInfo.lost > maxDrop) {
-        maxDrop = qualityInfo.lost;
-        turningMoveIdx = idx;
-        turningPlayer = isWhiteMove(idx) ? 'White' : 'Black';
-      }
-    });
-    
-    return { idx: turningMoveIdx, player: turningPlayer, drop: maxDrop };
+    const worst = turningPoint(gradedGame);
+    if (!worst) return { idx: -1, player: '', drop: 0 };
+    return { idx: worst.index, player: isWhiteMove(worst.index) ? 'White' : 'Black', drop: worst.lost };
   };
 
   // Offline local fallback report card summary builder
@@ -1313,13 +1318,26 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // If moves were tried out since, the result no longer belongs to the game on the board
+  const currentDetails = loadedGame && (moves === loadedGame.moves ? loadedGame.details : { ...loadedGame.details, result: undefined });
+
+  // The commentators need every score, and the verdicts must not change halfway through
+  const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
+
+  const startBroadcast = (game: BeatGame, details: GameDetails | null, side: Side | null = null) => {
+    setIsPlaying(false);
+    stopGeminiAudio();
+    hush();
+    unlockVoices(); // it has to happen during this tap
+    setBroadcast({ game, details, side });
+  };
+
   // Helper to copy FEN or PGN to clipboard
   const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
-    // If moves were tried out since, the result no longer belongs to the game on the board
-    const details = loadedGame && (moves === loadedGame.moves ? loadedGame.details : { ...loadedGame.details, result: undefined });
     const textToCopy = type === 'fen' ? positionFen
       : type === 'pgn' ? getMovesText()
-      : shareLink(window.location.origin, loadedFenStart, moves, details);
+      : shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
+        canBroadcast ? turningPoint(gradedGame)?.index : undefined);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopiedText(type);
@@ -1712,8 +1730,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             <button
               onClick={() => {
                 if (isPlayingAudio) {
-                  window.speechSynthesis.cancel();
-                  setIsPlayingAudio(false);
+                  stopSpeaking();
                 } else {
                   speakText(narratorText);
                 }
@@ -1811,8 +1828,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
-  // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
+  // Until there is a game, the page is only a broadcast to watch, a sentence and a button
   const isStartScreen = !hasStarted && moves.length === 0;
+
+  // So Play answers at once. If it fails, Play asks for it again.
+  useEffect(() => {
+    if (isStartScreen) loadBroadcast().catch(() => {});
+  }, [isStartScreen]);
 
   // Once their games are on screen, the next visit counts new ones from here
   const markGamesSeen = () => {
@@ -1827,6 +1849,22 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   return (
     <div className="w-full flex flex-col gap-6 max-sm:gap-2">
+      {broadcast && (
+        <Suspense fallback={null}>
+          <Broadcast
+            {...broadcast}
+            orientation={broadcast.side ?? boardOrientation}
+            look={look}
+            onClose={() => setBroadcast(null)}
+          />
+        </Suspense>
+      )}
+      {radio && (
+        <Suspense fallback={null}>
+          <Radio {...radio} onClose={() => setRadio(null)} />
+        </Suspense>
+      )}
+
       {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
 
       {/* Mode Selection Tabs */}
@@ -1886,6 +1924,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
+          {isStartScreen ? (
+            <Showcase look={look} orientation={boardOrientation} onPlay={() => startBroadcast(openShowcase(), SHOWCASE_DETAILS)} />
+          ) : <>
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
@@ -1976,7 +2017,6 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
           {renderPlayer(boardOrientation)}
  
-        {!isStartScreen && <>
         {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
         <div className="flex items-center gap-1 sm:gap-2 sm:mt-4 w-full max-w-[500px] bg-brand-canvas border border-brand-hairline sm:rounded-md sm:p-2 justify-center shadow-lvl2 max-sm:order-last max-sm:sticky max-sm:bottom-0 max-sm:z-30 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:border-x-0">
           <button
@@ -2090,6 +2130,47 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </>
           )}
         </div>
+
+        {gameMode === 'analysis' && moves.length > 0 && (<>
+          <div role="group" aria-label="Whose side the commentators are on" className="mt-4 w-full max-w-[500px] flex items-center gap-2">
+            <span className="shrink-0 text-sm text-brand-body">Cheer for</span>
+            {(['white', null, 'black'] as const).map((option) => (
+              <button
+                key={option ?? 'neither'}
+                type="button"
+                aria-pressed={fanSide === option}
+                onClick={() => setFanSide(option)}
+                className={`flex-1 min-w-0 min-h-11 px-2 truncate rounded-sm text-sm border transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+                  fanSide === option
+                    ? 'border-brand-accent bg-brand-accent/5 text-brand-accent font-semibold'
+                    : 'border-brand-hairline text-brand-body hover:bg-brand-canvas-soft2'
+                }`}
+              >
+                {option ? sideName(option, currentDetails) : 'Neither'}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => startBroadcast({ ...gradedGame, startClock: loadedGame?.details.startClock }, currentDetails, fanSide)}
+            disabled={!canBroadcast}
+            className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
+          >
+            {canBroadcast ? 'Watch the broadcast' : 'Getting the broadcast ready…'}
+          </button>
+          {canBroadcast && (
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                stopGeminiAudio();
+                hush();
+                setRadio({ game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails, side: fanSide });
+              }}
+              className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              Listen on the radio
+            </button>
+          )}
+        </>)}
 
         {/* AI Narrator Box for Mobile Viewports */}
         {renderNarratorBox('flex lg:hidden mt-4')}
@@ -2306,7 +2387,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
-              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openGame} />
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={(game) => openGame(game, game.side ?? undefined)} />
             </>
           )}
         </div>
@@ -2409,267 +2490,6 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 }
 
 // ==========================================
-// WITTY NARRATOR COMMENTS LOCAL ENGINE
-// ==========================================
-function getWittyCritique(
-  move: MoveItem, 
-  quality: 'only_move' | 'brilliant' | 'blunder' | 'mistake' | 'dubious' | 'interesting' | 'unclear' | 'excellent' | 'best' | 'good', 
-  change: number,
-  personality: 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'
-) {
-  if (move.san.includes('#')) {
-    const checkmateComments = {
-      sarcastic: [
-        `And that's checkmate. Game over. Go read a book or something.`,
-        `Checkmate. The king is dead, long live the king. Or in this case, just go to the next game.`
-      ],
-      supportive: [
-        `Checkmate! What a beautifully played game. Well done!`,
-        `And there is checkmate! A brilliant finish to a wonderful game.`
-      ],
-      grandmaster: [
-        `Checkmate. A well-executed mating net. The game is concluded.`,
-        `Checkmate. The defense collapsed under precise calculation.`
-      ],
-      pirate: [
-        `Checkmate, matey! The ship has sunk to the bottom of the sea!`,
-        `Ahoy! Checkmate! The enemy captain has surrendered his sword!`
-      ]
-    };
-    const list = checkmateComments[personality] || checkmateComments.sarcastic;
-    const hash = (move.san.charCodeAt(0) || 0) + (move.san.charCodeAt(move.san.length - 1) || 0) + quality.length;
-    return list[hash % list.length];
-  }
-
-  const pieceName = {
-    p: 'Pawn',
-    n: 'Knight',
-    b: 'Bishop',
-    r: 'Rook',
-    q: 'Queen',
-    k: 'King'
-  }[move.piece] || 'piece';
-
-  const isCapture = move.san.includes('x');
-  const isCheck = move.san.includes('+');
-
-  const sarcasticComments = {
-    blunder: [
-      `Wait, did you move your ${pieceName} there as a donation, or is this charity work?`,
-      `Ah, the rare 'surrender the ${pieceName}' gambit. Let's see how that pays off.`,
-      `Oh! The ${pieceName} decided to visit the shadow realm. Bon voyage!`,
-      `Stockfish is currently compiling a report on how that move was mathematically a disaster.`,
-      `Is this a new style of chess where the goal is to lose all your pieces? Because you're winning at it.`,
-      `Walking a ${pieceName} straight into the guillotine. How noble.`,
-      `I've seen random number generators play more sensible moves than that.`
-    ],
-    mistake: [
-      `Not quite a disaster, but the engine is definitely shaking its virtual head.`,
-      `That ${pieceName} move is a bit questionable. You might want to double-check your calculations.`,
-      `You had better options, but I suppose this one keeps the game... interesting.`,
-      `Giving your opponent a free pass. How generous of you!`
-    ],
-    dubious: [
-      `Questionable. Very questionable. Are you setting a trap or just hoping for a miracle?`,
-      `The engine is squinting at this move. It smells like a blunder, but feels like hope.`,
-      `A bit sketchy. If your opponent has eyes, you might be in trouble.`
-    ],
-    interesting: [
-      `Ambitious! It's not objectively correct, but it definitely makes things messy.`,
-      `Speculative play. You're throwing gas on the fire, let's see who gets burned.`,
-      `Bold choice. You've complicated the position. I hope you have a plan.`
-    ],
-    unclear: [
-      `A complete mess. The engine says it's equal, but nobody has any idea what's going on.`,
-      `Dynamically balanced chaos. Good luck navigating this minefield.`,
-      `Equal evaluation, but the tension on this board is off the charts.`
-    ],
-    excellent: [
-      `A very strong alternative. Not the engine's favorite, but highly respectable.`,
-      `Excellent choice. You're keeping the pressure on with high-level positional play.`,
-      `Very nice. The engine nods in approval of your strategic alternative.`
-    ],
-    best: [
-      `Exactly what the doctor ordered. The absolute best move in the position.`,
-      `Spot on! You found the top engine recommendation.`,
-      `Perfect precision. The engine has nothing to complain about.`
-    ],
-    good: [
-      `Solid move. Keeps the pressure on.`,
-      `Good positional play. No complaints from the engine.`,
-      `Keeping it simple and effective. A sensible choice.`
-    ],
-    only_move: [
-      `Well, it's not like you had a choice. Literally.`,
-      `Congratulations on finding the single legal move on the board. Groundbreaking.`,
-      `A forced move. Even a random number generator would have got this one right.`
-    ],
-    brilliant: [
-      `Wait, did your mouse slip, or are you actually a genius?`,
-      `A sacrifice? The engine is calculating if you're a madman or a mastermind.`,
-      `Oh! A move so brilliant even I didn't see it coming. Don't let it go to your head.`,
-      `Stockfish is crying tears of joy in binary. Exceptional find!`
-    ]
-  };
-
-  const grandmasterComments = {
-    blunder: [
-      `In my seventy years of chess, I have rarely seen a ${pieceName} misplaced so spectacularly.`,
-      `This is a severe tactical oversight. You completely missed the opponent's counter-attack.`,
-      `A rookie mistake. Grandmasters would resign on the spot after that blunder.`,
-      `You've completely compromised your king safety. A direct path to checkmate.`
-    ],
-    mistake: [
-      `A strategic error. You've given up control of the center.`,
-      `This creates a long-term weakness in your pawn structure.`,
-      `A passive choice. In this position, you must play dynamically.`
-    ],
-    dubious: [
-      `A questionable decision. A disciplined opponent will easily exploit this opening.`,
-      `A speculative choice. Against a strong defender, this will only lead to weakness.`
-    ],
-    interesting: [
-      `An ambitious attempt to complicate the game. Speculative, but highly testing.`,
-      `A bold choice. It creates tactical imbalances that require precise calculation.`
-    ],
-    unclear: [
-      `The position remains highly complex and equal. Neither side has established a clear path.`,
-      `A double-edged position. The evaluation is balanced, but the play is extremely delicate.`
-    ],
-    excellent: [
-      `A highly favorable alternative. Positional accuracy is very high here.`,
-      `Excellent positional squeeze. Maintaining a strong grip on the key squares.`
-    ],
-    best: [
-      `The most precise continuation. The engine's top choice, maintaining absolute control.`,
-      `Superb accuracy. Finding the required move to press the advantage.`
-    ],
-    good: [
-      `A standard, correct developmental move.`,
-      `A sensible trade. Maintains positional equilibrium.`
-    ],
-    only_move: [
-      `A forced response. There was no escape route to avoid the threat.`,
-      `When the king is under check, the path is narrow. This was the only legal option.`
-    ],
-    brilliant: [
-      `A profound, highly intuitive sacrifice. This reminds me of Tal's finest combinations.`,
-      `Extraordinary vision! This move completely disrupts the opponent's defensive structure.`,
-      `Brilliant tactical execution. The sacrifice is fully justified by the dynamic compensation.`
-    ]
-  };
-
-  const pirateComments = {
-    blunder: [
-      `Shiver me timbers! Ye just threw yer own ${pieceName} straight to the sharks!`,
-      `Arrr! The captain is weeping! Ye walked yer own crewmate off the plank!`,
-      `Ahoy! That move was absolute mutiny! The engine is ready to abandon ship!`,
-      `Blimey! You've left yer treasures wide open for the takin'!`
-    ],
-    mistake: [
-      `Avast! Ye lost yer bearings with that ${pieceName} move!`,
-      `Ye had a treasure map and ye chose to dig in the mud instead!`
-    ],
-    dubious: [
-      `A sketchy course ye're sailing. Ye might be heading straight for a sandbar!`,
-      `Avast! That move looks like trouble. Are ye trying to bluff the navy?`
-    ],
-    interesting: [
-      `A bold maneuver! Complications ahead! Prepare the cannons!`,
-      `Speculative sailing, matey! It's risky, but it makes for a grand battle!`
-    ],
-    unclear: [
-      `Stormy waters ahead! The map is blank and the compass is spinning!`,
-      `Balanced on the edge of the blade! A wild sea fight!`
-    ],
-    excellent: [
-      `A fine alternative course! Squeezing them hard!`,
-      `Excellent sailing. Ye're keeping the pressure on their hull!`
-    ],
-    best: [
-      `The captain's choice! The absolute best line to plunder their loot!`,
-      `A bullseye shot! Exactly what was needed!`
-    ],
-    good: [
-      `Solid sailing, matey. Keep yer eyes on the horizon.`,
-      `Ye've secured the deck. A fine crewman's move.`
-    ],
-    only_move: [
-      `Ye had yer back to the mast! There was only one escape route!`,
-      `Only one plank to walk, matey! No other choice!`
-    ],
-    brilliant: [
-      `Shiver me timbers! A legendary strike of genius! The crew is cheering!`,
-      `Arrr! A brilliant sacrifice! Ye've out-navigated them completely!`
-    ]
-  };
-
-  const supportiveComments = {
-    blunder: [
-      `Oh no! That was a tricky position. It's okay, we learn from our blunders!`,
-      `Oops! Don't worry, even grandmasters overlook things. Let's see how we can defend now!`,
-      `A tough break. Let's try to focus on piece coordination and keep fighting!`
-    ],
-    mistake: [
-      `A small slip. Let's take a deep breath and look for ways to protect your pieces next turn.`,
-      `Not the easiest move to find. You've got this, just stay focused!`
-    ],
-    dubious: [
-      `A little risky, but we can work with this! Let's stay focused on defense.`,
-      `A questionable path, but don't worry. Let's see how we can defend together.`
-    ],
-    interesting: [
-      `That's a very creative idea! It makes the game interesting, let's see how it goes!`,
-      `A bold and ambitious move. I love the creativity you're showing!`
-    ],
-    unclear: [
-      `A very complex and balanced position. Take your time, you're doing great!`,
-      `The game is equal but very dynamic. Trust your instincts!`
-    ],
-    excellent: [
-      `Excellent alternative! You're playing really solid chess.`,
-      `A wonderful choice. That keeps your position very strong.`
-    ],
-    best: [
-      `Perfect! You found the absolute best move in the position. Excellent job!`,
-      `Spot on! That was the engine's top choice. Keep up the great work!`
-    ],
-    good: [
-      `Great job, very solid move.`,
-      `Nice and steady. You're doing great!`
-    ],
-    only_move: [
-      `A forced move, but you played it correctly. Good job staying calm!`,
-      `That was the only legal move. Well done finding it under pressure!`
-    ],
-    brilliant: [
-      `Oh my! That is an absolutely brilliant move! What incredible vision!`,
-      `Wow! You found a beautiful piece sacrifice. That was amazing!`
-    ]
-  };
-
-  let list = (sarcasticComments[quality] || sarcasticComments.good) as string[];
-  if (personality === 'grandmaster') list = (grandmasterComments[quality] || grandmasterComments.good) as string[];
-  else if (personality === 'pirate') list = (pirateComments[quality] || pirateComments.good) as string[];
-  else if (personality === 'supportive') list = (supportiveComments[quality] || supportiveComments.good) as string[];
-
-  // Pick pseudo-random comment based on move details to keep it deterministic but varied
-  const hash = (move.san.charCodeAt(0) || 0) + (move.san.charCodeAt(move.san.length - 1) || 0) + quality.length;
-  const index = hash % list.length;
-  let comment = list[index];
-
-  // Post-processing for specific events
-  if (quality === 'blunder' && isCapture) {
-    comment += ` And doing it while capturing? Double the confusion.`;
-  }
-  if (isCheck && (quality === 'excellent' || quality === 'best' || quality === 'good')) {
-    comment += ` Check is always nice to see!`;
-  }
-
-  return comment;
-}
-
-// ==========================================
 // GEMINI API NARRATOR CALLER
 // ==========================================
 // Sends one prompt and returns the reply. maxOutputTokens also counts the model's thinking, so leave
@@ -2706,7 +2526,7 @@ async function generateGeminiCommentary(
   quality: string,
   change: number,
   bestMove: string,
-  personality: 'sarcastic' | 'supportive' | 'grandmaster' | 'pirate',
+  personality: Personality,
   apiKey: string,
   isCheckmate = false,
   isDraw = false
@@ -2744,6 +2564,6 @@ Keep it under 25 words. Do not use FEN, centipawns, or technical coordinates in 
   } catch (error: any) {
     console.error("Gemini API Error:", error);
     // Fall back to local witty commentary engine on failure
-    return `[Gemini Error: ${error.message}]. Fallback: ` + getWittyCritique(move, quality as any, change * 100, personality);
+    return `[Gemini Error: ${error.message}]. Fallback: ` + commentOn(move, quality as CommentQuality, personality);
   }
 }

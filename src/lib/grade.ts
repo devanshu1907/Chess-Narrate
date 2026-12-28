@@ -40,7 +40,7 @@ const TINY = 1.5;
 // A sacrifice is brilliant only if it costs next to nothing, and the game was neither won before nor lost after
 const NEARLY_BEST = 2;
 const ALREADY_WON = 90;
-const STILL_IN_IT = 45;
+export const STILL_IN_IT = 45;
 
 // Returns null while the engine still owes a score for the position before or after the move
 export function gradeMove(index: number, { moves, startFen, evalCache, bestMovesCache, gapCache = {}, bookMoves = 0 }: GradedGame) {

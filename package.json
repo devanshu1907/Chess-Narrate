@@ -10,6 +10,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "vitest run",
+    "check-polish": "vitest run --mode live src/lib/polish.live.test.ts",
     "astro": "astro",
     "deploy": "npm run build && npx wrangler pages deploy dist"
   },

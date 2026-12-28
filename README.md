@@ -58,6 +58,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Whole PGNs**: Reads names, ratings, the result, clock times and custom starting positions.
 * **Welcome Back**: Remembers the last username in the browser, and offers the newest game in one tap on the next visit.
 * **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. Clock times are left out.
+* **Link Previews**: A shared link shows the players' names and the position before the turning point in chat apps. Two small Cloudflare functions in `functions/` do this.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 
@@ -84,11 +85,28 @@ The server will start at `http://localhost:4321` and serve static files with COO
 
 ## 🌐 Hosting & Hosting Costs
 
-Because the website runs entirely client-side, it costs **$0** to host. You can deploy it directly to free hosting platforms such as:
+Almost everything runs in the browser, so it costs **$0** to host. The previews of shared links need Cloudflare Pages (`npm run deploy` includes them). So do the better voices below. To try them locally, build the site and run `npx wrangler pages dev dist`. Everything else also works on other free hosts:
 * **Cloudflare Pages**
 * **Vercel**
 * **Netlify**
 * **GitHub Pages**
+
+### Better voices for the broadcast (optional, free)
+The two commentators can speak with Cloudflare's own AI voices (Deepgram Aura), inside its free daily allowance. Without this setup they use the browser's voices. In the Cloudflare dashboard:
+1. **Storage & databases > D1**: create a database, for example `chess-narrate-voices`. The function makes its own table.
+2. **Workers & Pages > chess-narrate > Settings > Bindings**: add that database with the variable name `VOICE_DB`.
+3. In the same place, add a **Workers AI** binding with the variable name `AI`.
+4. Deploy again, because a running deployment doesn't see new settings.
+
+The same setup makes **radio mode** possible: the whole show becomes one audio file, so it goes on with the screen off. Without the setup the browser reads the script aloud instead.
+
+**The daily limit** for the voices is 7000 letters for all visitors together, which is two or three radio shows or about six broadcasts. That uses about 9550 of the 10,000 "neurons" that Cloudflare gives away each day, so the voices cost nothing unless something else on the same account uses Workers AI too. On the free Workers plan Cloudflare refuses anything above the allowance; on the paid plan it charges for it. A line that Cloudflare still has a copy of doesn't count. To change the limit, add a variable `VOICE_LETTERS_A_DAY` and deploy again; `0` turns the voices off. The day starts at 00:00 UTC. When the limit is reached, the browser's voices take over.
+
+### The Narrator Panel's voice
+Its sentences are fixed, so each one is a recording in `public/voices`, made once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-source voice. They need no set-up and have no limit. After changing a sentence in `src/data/narratorLines.ts`, run `scripts/record-narrator.mjs` (it explains how); a test fails until you do, and on the site the browser's voice says that sentence. Comments and reviews written by Gemini, and the report card, are not recorded.
+
+### Fresher wording (optional, paid)
+An AI can freshen up the commentators' wording once per broadcast. It is off until you add a Gemini key as an encrypted secret called `GEMINI_API_KEY`, under **Variables and Secrets** on the same page; it needs the database above too. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents. It has a limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. As a second safety net, set a spending limit in Google's own billing settings.
 
 > [!IMPORTANT]
 > **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:
