@@ -1,0 +1,18 @@
+---
+// Plays a recording, like /v/?id=... See src/lib/recording.ts
+import Layout from '../layouts/Layout.astro';
+import RecordingPage from '../components/RecordingPage';
+---
+
+<Layout
+	title="A Chess Game with a Voice | ChessNarrate"
+	description="Someone talks you through a chess game. The moves and arrows follow their voice."
+	isSharedGame
+>
+	<section class="w-full max-w-[500px] mx-auto flex flex-col gap-4 max-sm:-mx-4 max-sm:w-auto">
+		<h1 class="text-2xl font-semibold tracking-tight text-brand-ink max-sm:px-3">Listen to this game</h1>
+		<RecordingPage client:only="react">
+			<p slot="fallback" class="text-lg text-brand-body max-sm:px-3">Loading the recording…</p>
+		</RecordingPage>
+	</section>
+</Layout>

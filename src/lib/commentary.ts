@@ -3,14 +3,16 @@
 // Everything said comes from the fact sheet, the clock or the engine's scores. If a blank can't be filled,
 // the line isn't used.
 import { FANS } from '../data/fanLines';
+import { MEMORY } from '../data/memoryLines';
 import type { AnalystTopic, CallerTopic } from '../data/lines';
 import { findBeats, type Beat, type BeatGame } from './beats';
 import { moveFacts, type AttackedPiece, type Facts, type PieceAt } from './facts';
 import { gradeMove, isWhiteToMove, winChance } from './grade';
+import type { Memories, Recollection } from './memory';
 import { VALUE } from './moves';
 import type { Side } from './pgn';
 import { CLASSIC, type Style } from './style';
-import { fillLine, listOf, pieceWord, placed, pointsOf, readAloud, sideWord, timeLeft, type Words } from './words';
+import { fillLine, listOf, ordinalOf, pieceWord, placed, pointsOf, readAloud, sideWord, timeLeft, type Words } from './words';
 
 export interface Commentary extends Beat {
   caller: string;
@@ -33,7 +35,8 @@ export const BLANKS = [
   'clock', // only in time trouble
 ] as const;
 export type Blank = (typeof BLANKS)[number];
-type Blanks = Partial<Record<Blank, string>>;
+export type MemoryBlank = 'Me' | 'hung' | 'place' | 'ordinal' | 'games' | 'wins'; // see data/memoryLines.ts
+type Blanks = Partial<Record<Blank | MemoryBlank, string>>;
 
 const isWorth = (piece: PieceAt) => VALUE[piece.type];
 
@@ -151,10 +154,39 @@ function describe(beat: Beat, game: BeatGame, words: Words) {
 const seedOf = (game: BeatGame) =>
   [...game.moves.map(({ san }) => san).join(' ')].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 7);
 
+const MOST_MEMORIES = 2; // in one game, or they'd talk about nothing else
+
+// Which moment brings up which memory. One about a move waits for that move, and the others take a calm moment.
+function placeMemories(beats: Beat[], recollections: Recollection[]) {
+  const placed = new Map<number, Recollection>();
+  const isTold = (topics: Recollection['topic'][]) => [...placed.values()].some(({ topic }) => topics.includes(topic));
+  for (const memory of recollections) {
+    if (placed.size >= MOST_MEMORIES) break;
+    if (isTold([memory.topic])) continue;
+    if (memory.topic === 'record' && placed.size) continue; // only if there is nothing better
+    const free = beats.filter(({ index }) => !placed.has(index));
+    const isCalm = ({ reasons }: Beat) => !reasons.some((reason) => reason === 'turning_point' || reason === 'checkmate');
+    const beat = memory.index !== undefined ? free.find(({ index }) => index === memory.index)
+      : free.find(isCalm) ?? (memory.topic === 'record' ? free[0] : undefined);
+    if (beat) placed.set(beat.index, memory);
+  }
+  return placed;
+}
+
+const memoryBlanks = ({ hanging, count, games, wins }: Recollection, side: Side, words: Words): Blanks => ({
+  Me: sideWord(side[0] as 'w' | 'b', words),
+  hung: hanging && pieceWord(hanging.piece, 'one', words),
+  place: hanging?.square,
+  ordinal: count === undefined ? undefined : ordinalOf(count, words),
+  games: games?.toString(),
+  wins: wins?.toString(),
+});
+
 // The moments of a game with what the commentators say about them. No line is used twice.
 // With a side, they are its fans: the same moments and the same facts, in other words. Only the classic style has fans.
+// With memories, the analyst also brings up earlier games of one of the players.
 // Like findBeats, it leaves out moves the engine hasn't scored, so ask when the analysis is done.
-export function commentate(game: BeatGame, side: Side | null = null, style: Style = CLASSIC): Commentary[] {
+export function commentate(game: BeatGame, side: Side | null = null, style: Style = CLASSIC, memories: Memories | null = null): Commentary[] {
   const seed = seedOf(game);
   const used = new Set<string>();
 
@@ -173,9 +205,20 @@ export function commentate(game: BeatGame, side: Side | null = null, style: Styl
     throw new Error('The commentators ran out of lines.');
   };
 
-  return findBeats(game).map((beat) => {
+  const beats = findBeats(game);
+  // One that can't be said, like an eleventh time, makes room for the next
+  const canSay = (memory: Recollection) => memory.count === undefined || !!ordinalOf(memory.count, style.words);
+  const remembered = placeMemories(beats, memories?.recollections.filter(canSay) ?? []);
+  const memoryLines = style !== CLASSIC ? style.memory : side && side === memories?.side ? MEMORY.ours : MEMORY.neutral;
+
+  return beats.map((beat) => {
     const { mover, blanks, caller, analyst } = describe(beat, game, style.words);
     const lines = !side || style !== CLASSIC ? style : side[0] === mover ? FANS.ours : FANS.theirs;
-    return { ...beat, caller: say(lines.caller, caller, blanks), analyst: say(lines.analyst, analyst, blanks) };
+    const memory = remembered.get(beat.index);
+    return {
+      ...beat,
+      caller: say(lines.caller, caller, blanks),
+      analyst: memory ? say(memoryLines, [memory.topic], memoryBlanks(memory, memories!.side, style.words)) : say(lines.analyst, analyst, blanks),
+    };
   });
 }

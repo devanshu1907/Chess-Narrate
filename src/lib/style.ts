@@ -2,6 +2,7 @@
 // where README.md explains how to write one. The classic style is in data/lines.ts and fills in what an English
 // style leaves out.
 import { ANALYST, CALLER, LESSONS, YOUR_MOVE, type AnalystTopic, type CallerTopic } from '../data/lines';
+import { MEMORY } from '../data/memoryLines';
 import { CLIP, RADIO, RESULT } from '../data/radioLines';
 import { CLASSIC_ID, styleAddress, type StyleInfo } from './styleId';
 import { ENGLISH } from './words';
@@ -9,6 +10,7 @@ import { ENGLISH } from './words';
 const CLASSIC_LINES = {
   caller: CALLER as Record<CallerTopic, string[]>,
   analyst: ANALYST as Record<AnalystTopic, string[]>,
+  memory: MEMORY.neutral,
   ask: YOUR_MOVE.ask,
   verdicts: YOUR_MOVE.verdicts,
   lessons: LESSONS,

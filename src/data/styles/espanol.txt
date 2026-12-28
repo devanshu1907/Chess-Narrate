@@ -30,6 +30,7 @@ oneSecond = 1 segundo
 seconds = {count} segundos
 numbers = dos | tres | cuatro | cinco | seis | siete | ocho | nueve | diez
 onlyKing = solo el rey
+ordinals = segunda | tercera | cuarta | quinta | sexta | séptima | octava | novena | décima
 
 [caller.checkmate]
 {call}. ¡Jaque mate!
@@ -199,6 +200,30 @@ Yo pongo a {mover} en el {chance}%.
 Para {other}, eso significa un {otherChance}%.
 El marcador indica un {chance}% para {mover}.
 Tras esa jugada, {mover} están en el {chance}%.
+
+[memory.sameSquareMonth]
+Esto ya lo hemos visto. Es la {ordinal} partida de este mes con {hung} a tiro en {place}.
+Misma pieza, misma casilla. Es la {ordinal} partida de este mes en que quien lleva {me} deja {hung} a tiro en {place}.
+
+[memory.sameSquare]
+Esto me suena. Es la {ordinal} partida que vemos con {hung} a tiro en {place}.
+Me acuerdo de esto. Es la {ordinal} partida en que quien lleva {me} deja {hung} a tiro en {place}.
+
+[memory.samePiece]
+Otra vez {hung} a tiro. Es la {ordinal} partida reciente en que le pasa a quien lleva {me}.
+Ya le ha pasado antes a quien lleva {me}. Es la {ordinal} partida reciente en que deja {hung} a tiro.
+
+[memory.time]
+Otra vez el reloj. Es la {ordinal} partida reciente en que quien lleva {me} se queda sin apenas tiempo.
+Poco tiempo, y no es la primera vez. Es la {ordinal} partida reciente así para quien lleva {me}.
+
+[memory.opening]
+Conocemos esta apertura. En {games} partidas anteriores con ella, quien lleva {me} ganó {wins}.
+La partida empezó con una vieja amiga. Vimos {games} partidas anteriores con esta apertura, y quien lleva {me} ganó {wins}.
+
+[memory.record]
+Hace tiempo que seguimos a quien lleva {me}. De las {games} partidas anteriores que vimos, ganó {wins}.
+Quien lleva {me} ya es de la casa. Vimos {games} partidas anteriores, y ganó {wins}.
 
 [ask]
 Les toca a ustedes. ¿Qué jugarían con {mover}?
