@@ -94,6 +94,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(isSharedGame);
   const [linkError, setLinkError] = useState('');
+  const [hasOpened, setHasOpened] = useState(false); // a game or a position. Until then, phones show the box above the board.
+  const [boardCalls, setBoardCalls] = useState(0); // goes up when the board should come into view
   const [player, setPlayer] = useState(() => (isSharedGame ? null : loadPlayer())); // someone to welcome back
   const [playerGames, setPlayerGames] = useState<ImportedGame[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -889,11 +891,12 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     generateCommentary();
   }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
-  // On phones the box and its list are far below the board
-  const showBoard = () => {
+  // On phones the box and its list can be far below the board. It waits for the new layout, where the board may have moved.
+  const showBoard = () => setBoardCalls((calls) => calls + 1);
+  useEffect(() => {
     const board = document.getElementById('board');
-    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
-  };
+    if (boardCalls && board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
+  }, [boardCalls]);
 
   // Opens a game, seen and told from one side if a side is given
   const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black', played?: PlayedGame) => {
@@ -908,6 +911,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     cancelSearch();
     newGameRef.current = true;
 
+    setHasOpened(true);
     if (color) setBoardOrientation(color);
     setFanSide(color ?? null);
     setMoves(loadedMoves);
@@ -972,6 +976,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     cancelSearch();
     newGameRef.current = true;
 
+    setHasOpened(true);
     setMoves([]);
     setLoadedGame(null);
     setFanSide(null);
@@ -1979,6 +1984,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
   // Until there is a game, the page is only a broadcast to watch, a sentence and a button
   const isStartScreen = !hasStarted && moves.length === 0;
+  const isBoxFirst = gameMode === 'analysis' && !hasOpened;
 
   // So Play answers at once. If it fails, Play asks for it again.
   useEffect(() => {
@@ -2036,6 +2042,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             setGameMode('analysis');
             setGameStatus('active');
             setIsAiThinking(false);
+            if (moves.length > 0) setHasOpened(true); // the game that was just played
           }}
           className={`px-5 py-2 rounded-pill text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
             gameMode === 'analysis'
@@ -2444,13 +2451,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       ) : (
  
       /* RIGHT COLUMN: AI Narrator, Inputs & Move history */
-      <div className="lg:col-span-5 flex flex-col gap-6 w-full min-w-0">
+      <div className={`lg:col-span-5 flex flex-col gap-6 w-full min-w-0 ${isBoxFirst ? 'max-lg:contents' : ''}`}>
         
         {/* AI NARRATOR BOX (Desktop) */}
         {renderNarratorBox('hidden lg:flex')}
  
         {/* INPUT POSITION / PGN CARD */}
-        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 relative">
+        <div className={`bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 relative min-w-0 ${isBoxFirst ? 'max-lg:order-first' : ''}`}>
           
           {/* Settings Drawer Button */}
           <button
@@ -2650,7 +2657,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
  
         {/* Moves History Card Container */}
-        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 flex flex-col flex-grow min-h-[300px]">
+        <div className="bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 flex flex-col flex-grow min-w-0 min-h-[300px]">
           <div className="flex justify-between items-center border-b border-brand-hairline pb-3 mb-3 select-none">
             <div className="flex gap-2">
               <button

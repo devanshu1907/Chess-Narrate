@@ -26,7 +26,14 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
   const [error, setError] = useState('');
   const searchRef = useRef(0); // goes up with each search, so a slow one can't replace a newer one
 
+  const listRef = useRef<HTMLUListElement>(null);
+
   useEffect(() => () => { searchRef.current++; }, []);
+
+  // Games that were just looked up can be below the screen. The ones that were here from the start don't move the page.
+  useEffect(() => {
+    if (searchRef.current > 0) listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [games]);
 
   const submit = async () => {
     const id = ++searchRef.current;
@@ -36,6 +43,8 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
     setPickedId('');
     setError('');
     setIsLoading(true);
+    // Puts a phone's keyboard away, which would cover the games
+    if (window.matchMedia('(pointer: coarse)').matches) (document.activeElement as HTMLElement | null)?.blur();
     try {
       if (input.kind === 'problem') {
         setError(input.message);
@@ -172,7 +181,7 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
       </div>
 
       {games.length > 0 && (
-        <ul className="divide-y divide-brand-hairline border border-brand-hairline rounded-sm max-h-72 overflow-y-auto">
+        <ul ref={listRef} className="scroll-mt-24 scroll-mb-16 divide-y divide-brand-hairline border border-brand-hairline rounded-sm max-h-72 overflow-y-auto">
           {games.map((game) => (
             <li key={game.id}>
               <button
