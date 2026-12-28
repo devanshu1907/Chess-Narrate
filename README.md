@@ -57,7 +57,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Chess.com and Lichess Import**: Pick the site, type a username and tap one of the latest 20 games. They come straight from the site's public API, with no key or server.
 * **Whole PGNs**: Reads names, ratings, the result, clock times and custom starting positions.
 * **Welcome Back**: Remembers the last username in the browser, and offers the newest game in one tap on the next visit.
-* **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. Clock times are left out.
+* **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. It opens on the broadcast, told from the side the sender chose, with the full board one tap away. Clock times are left out.
 * **Link Previews**: A shared link shows the players' names and the position before the turning point in chat apps. Two small Cloudflare functions in `functions/` do this.
 * **Styles and Languages**: The broadcast and the radio can tell a game as a football final, a boxing match or a nature documentary, or in Spanish. Each one is a text file in `src/data/styles`, and its README explains how to add another without any code.
 * **A Memory**: Each analysed game from a username leaves a small summary in the browser. In the next one, the commentators can mention it: a knight left on the same square again, another time scramble, or how this opening went before.

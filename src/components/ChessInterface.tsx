@@ -30,7 +30,7 @@ import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
-import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
+import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
 import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality } from '../data/narratorLines';
@@ -39,7 +39,7 @@ import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
-import { shareLink, unpackGame, type SharedGame } from '../lib/share';
+import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
 const loadBroadcast = () => import('./Broadcast');
@@ -92,8 +92,19 @@ interface SecondChance {
 
 export default function ChessInterface({ styles, isSharedGame = false }: Props) {
   const look = useLook();
-  const [hasStarted, setHasStarted] = useState(isSharedGame);
-  const [linkError, setLinkError] = useState('');
+  const [hasStarted, setHasStarted] = useState(false);
+  // The game in the page's address, until the visitor asks for the full board. Null if the link is broken.
+  const [greeting, setGreeting] = useState(() => {
+    if (!isSharedGame) return null;
+    try {
+      const { search } = window.location;
+      const game = unpackGame(search);
+      return { game, fen: greetingFen(game, search) };
+    } catch {
+      return null;
+    }
+  });
+  const isLinkBroken = useState(isSharedGame && !greeting)[0];
   const [hasOpened, setHasOpened] = useState(false); // a game or a position. Until then, phones show the box above the board.
   const [boardCalls, setBoardCalls] = useState(0); // goes up when the board should come into view
   const [player, setPlayer] = useState(() => (isSharedGame ? null : loadPlayer())); // someone to welcome back
@@ -959,13 +970,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Open the game in the page's address
   useEffect(() => {
-    if (!isSharedGame) return;
-    try {
-      openShared(unpackGame(window.location.search));
-    } catch {
-      setHasStarted(false);
-      setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
-    }
+    if (greeting) openShared(greeting.game);
   }, []);
 
   // Set up a position that readInput has checked
@@ -1084,6 +1089,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Jump to specific index in moves history
   const jumpToMove = (index: number) => {
+    if (greeting) return; // the board on screen isn't this one
     if (isAiThinking) return; // its reply belongs to the position on the board now
     setIsPlaying(false);
     if (index < -1 || index >= moves.length) return;
@@ -1101,7 +1107,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     back: () => jumpToMove(currentMoveIndex - 1),
     forward: () => jumpToMove(currentMoveIndex + 1),
     flip: flipBoard,
-    play: moves.length > 0 ? () => setIsPlaying(!isPlaying) : undefined,
+    play: moves.length > 0 && !greeting ? () => setIsPlaying(!isPlaying) : undefined,
   });
 
   // Tap a piece to see its moves, then tap where it should go
@@ -2008,9 +2014,13 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
-  // Until there is a game, the page is only a broadcast to watch, a sentence and a button
-  const isStartScreen = !hasStarted && moves.length === 0;
+  // Until there is a game, the page is only a broadcast to watch, a sentence and a button. So is a shared link.
+  const isStartScreen = !!greeting || (!hasStarted && moves.length === 0);
   const isBoxFirst = gameMode === 'analysis' && !hasOpened;
+
+  // On a shared link's button
+  const toldFrom = styleId !== CLASSIC_ID ? `Style: ${styles.find(({ id }) => id === styleId)?.name}`
+    : fanSide ? `Told from ${sideName(fanSide, currentDetails)}'s side` : 'With two live commentators';
 
   // So Play answers at once. If it fails, Play asks for it again.
   useEffect(() => {
@@ -2091,7 +2101,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       </div>}
 
       {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
-      {pgnEvalPercent < 100 && (
+      {!isStartScreen && pgnEvalPercent < 100 && (
         <div className="max-sm:hidden w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
           <div className="flex justify-between items-center text-xs font-mono mb-2">
             <span className="text-brand-ink font-bold flex items-center gap-1.5">
@@ -2119,8 +2129,16 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
         <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
-          {isStartScreen ? (
-            <Showcase look={look} orientation={boardOrientation} onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
+          {greeting ? (
+            <Showcase
+              look={look} orientation={greeting.game.side ?? boardOrientation} position={greeting.fen}
+              title={isWaiting ? 'Starting soon…' : 'Watch the broadcast'}
+              subtitle={isWaiting ? `${readiness}% ready` : toldFrom}
+              percent={canBroadcast ? undefined : readiness}
+              isDisabled={moves.length === 0} onPlay={watchBroadcast}
+            />
+          ) : isStartScreen ? (
+            <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
           ) : <>
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
@@ -2437,10 +2455,33 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </>}
       </div>
 
-      {isStartScreen ? (
+      {greeting ? (
+        <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
+          <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance wrap-anywhere">
+            {greeting.game.details ? <>{sideName('white', greeting.game.details)} <span className="font-normal text-brand-body">v</span> {sideName('black', greeting.game.details)}</> : 'Someone sent you a chess game'}
+          </h1>
+          <p className="text-base text-brand-body text-balance max-w-sm">Two commentators call this game like a live event, and stop so you can play the big move.</p>
+          {styleError && <p role="alert" className="text-base text-brand-danger max-w-sm">{styleError}</p>}
+          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
+          <button
+            onClick={() => {
+              setWanted(null);
+              setGreeting(null);
+              setHasStarted(true);
+            }}
+            className="min-h-11 px-2 text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs cursor-pointer"
+          >
+            or open the full board
+          </button>
+        </div>
+      ) : isStartScreen ? (
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
           <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
-          {linkError && <p role="alert" className="text-base text-brand-danger max-w-sm">{linkError}</p>}
+          {isLinkBroken && (
+            <p role="alert" className="text-base text-brand-danger max-w-sm">
+              This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.
+            </p>
+          )}
           {player && (
             <WelcomeBack
               player={player}
