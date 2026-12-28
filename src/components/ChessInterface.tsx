@@ -14,6 +14,7 @@ import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
 import { askMaia } from '../lib/maia';
+import { recordingFormat } from '../lib/recording';
 import { maiaFor, whereItWentWrong, whoTriesAgain } from '../lib/secondChance';
 import { playerId, type ImportedGame } from '../lib/import';
 import type { Memories, PlayedGame } from '../lib/memory';
@@ -45,6 +46,7 @@ const loadBroadcast = () => import('./Broadcast');
 const Broadcast = lazy(loadBroadcast);
 const Radio = lazy(() => import('./Radio'));
 const DangerSense = lazy(() => import('./DangerSense'));
+const Recorder = lazy(() => import('./Recorder'));
 const loadMemory = () => import('../lib/memory');
 const loadStyle = async (id: string) => (await import('../lib/style')).loadStyle(id);
 
@@ -148,6 +150,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [broadcast, setBroadcast] = useState<Show | null>(null);
   const [radio, setRadio] = useState<Show | null>(null);
   const [danger, setDanger] = useState<{ game: BeatGame; side: Side } | null>(null); // the game played as Danger Sense
+  const [isRecording, setIsRecording] = useState(false); // the visitor's own voice over the game
   const [secondChance, setSecondChance] = useState<SecondChance | null>(null); // a lost game being finished against Maia
   const [maiaFailed, setMaiaFailed] = useState(false);
   const maiaRef = useRef(0); // goes up when a new move is asked for or the game is left, so a late answer is ignored
@@ -2015,6 +2018,14 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <DangerSense {...danger} look={look} onClose={() => setDanger(null)} />
         </Suspense>
       )}
+      {isRecording && (
+        <Suspense fallback={null}>
+          <Recorder
+            startFen={loadedFenStart} moves={moves} details={currentDetails} side={boardOrientation}
+            played={currentMoveIndex + 1} look={look} onClose={() => setIsRecording(false)}
+          />
+        </Suspense>
+      )}
 
       {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
 
@@ -2348,6 +2359,19 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
             >
               Test your Danger Sense as {sideName(played?.userColor ?? fanSide ?? boardOrientation, currentDetails)}
+            </button>
+          )}
+          {recordingFormat() && (
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                stopGeminiAudio();
+                hush();
+                setIsRecording(true);
+              }}
+              className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              Record your voice over this game
             </button>
           )}
           {triesAgain && wentWrongAt !== null && (
