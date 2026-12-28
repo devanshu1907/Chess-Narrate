@@ -250,7 +250,7 @@ export const linesOf = (who: Personality): string[] => [
 ];
 
 // The name comes from the words, so a line that changes can't play its old recording
-export function fileOf(who: Personality, line: string) {
+export function fileOf(who: Personality | 'caller' | 'analyst', line: string) {
   let hash = 5381;
   for (const char of line) hash = (Math.imul(hash, 33) ^ char.codePointAt(0)!) >>> 0;
   return `voices/${who}/${hash.toString(36)}.mp3`;

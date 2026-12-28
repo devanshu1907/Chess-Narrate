@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { BeatGame } from '../lib/beats';
 import { canRecord } from '../lib/clipVideo';
-import { forgetLines, hushLines, prepareLine, sayLine, setVoiceStyle } from '../lib/cloudVoices';
+import { forgetLines, hushLines, prepareLine, sayLine, setRecordedLines, setVoiceStyle } from '../lib/cloudVoices';
 import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
@@ -107,6 +107,7 @@ export default function Broadcast({ game, details, side, style, memories, source
   const tensionRef = useRef(0);
   const judgeRef = useRef<Judge | null>(null);
 
+  const isRecorded = source === 'homepage'; // the voices and the engine's answers are files, see showcase.ts
   const isEnglish = style.language === 'en'; // the better voices speak nothing else
   const ask = (i: number) => askLine(game, i, style);
 
@@ -123,6 +124,7 @@ export default function Broadcast({ game, details, side, style, memories, source
   };
 
   const polish = async () => {
+    if (isRecorded) return; // other words would have no recording
     if (style !== CLASSIC) return; // the check on fresher words only knows the classic ones
     const polished = await polishLines(show.commentary);
     scriptRef.current = show.commentary.map((written, i) => (usedRef.current.has(written.index) ? written : polished[i]));
@@ -180,7 +182,7 @@ export default function Broadcast({ game, details, side, style, memories, source
 
       if (show.stops.includes(i) && !answeredRef.current.has(i)) {
         setPhase('yourMove');
-        judgeRef.current ??= createJudge(); // it can load while they think
+        if (!isRecorded) judgeRef.current ??= createJudge(); // it can load while they think
         await talk('caller', ask(i), run);
         return;
       }
@@ -291,8 +293,8 @@ export default function Broadcast({ game, details, side, style, memories, source
     setPhase('judging');
     setSaid(NOTHING_SAID);
     try {
-      // The move from the game has its score already, and a finished game needs none
-      const score = game.moves[at].san === mine.san ? game.evalCache[mine.fen]
+      // The move from the game has its score already, on the homepage every move does, and a finished game needs none
+      const score = game.moves[at].san === mine.san || isRecorded ? game.evalCache[mine.fen]
         : chess.isCheckmate() ? (chess.turn() === 'b' ? 10000 : -10000)
         : chess.isDraw() ? 0
         : await (judgeRef.current ??= createJudge()).score(mine.fen);
@@ -322,6 +324,7 @@ export default function Broadcast({ game, details, side, style, memories, source
     dialog.showModal();
     track('broadcast_started', { game: source });
     setVoiceStyle(style.id);
+    setRecordedLines(isRecorded);
     pulseRef.current = startPulse();
     polishedRef.current = Promise.race([latestPolish.current(), wait(POLISH_TIME)]);
     latestPlay.current(0);

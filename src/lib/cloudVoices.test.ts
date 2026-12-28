@@ -3,6 +3,7 @@ import { sayable } from './sayable';
 
 const report = vi.fn();
 vi.mock('./events', () => ({ report }));
+vi.mock('./sounds', () => ({ audioContext: () => ({ decodeAudioData: async () => ({}) }) }));
 
 const LINES = [
   { who: 'caller', text: 'Knight takes f7.', pause: 0 },
@@ -65,4 +66,18 @@ it('counts a voice that fails, but not a limit that is reached', async () => {
   lineStatus = 502;
   await voices.fetchSpeech('caller', LINES[0].text);
   expect(report).toHaveBeenCalledWith('voice');
+});
+
+it("plays the homepage's lines from our own files, even when the limit is reached", async () => {
+  lineStatus = 429;
+  await voices.fetchSpeech('caller', LINES[0].text);
+  expect(voices.isVoiceOff()).toBe(true);
+  lineStatus = 200;
+  asked.length = 0;
+  voices.setRecordedLines(true);
+  expect(await voices.prepareLine('caller', LINES[0].text)).not.toBeNull();
+  expect(asked.map(({ pathname }) => pathname)).toEqual([expect.stringMatching(/^\/voices\/caller\/\w+\.mp3$/)]);
+  voices.setRecordedLines(false);
+  expect(await voices.prepareLine('caller', LINES[1].text)).toBeNull();
+  expect(asked).toHaveLength(1);
 });

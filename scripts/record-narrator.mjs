@@ -1,17 +1,18 @@
-// Records the Narrator Panel's lines with Kokoro, an open-source voice (Apache 2.0), into public/voices.
+// Records the Narrator Panel's lines, and the homepage's broadcast, with Kokoro, an open-source voice (Apache 2.0), into public/voices.
 // Only missing lines are made, and recordings of lines that no longer exist are removed. From the project folder:
 //
 //   npm install --no-save kokoro-js @breezystack/lamejs
-//   node scripts/record-narrator.mjs            (or with one name: ... pirate)
+//   node scripts/record-narrator.mjs            (or with one name: ... pirate, or caller)
 //
 // The first run downloads the voice, about 92 MB. Neither package is part of the site.
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runnerImport } from 'vite';
 import { fileOf, linesOf, PERSONALITIES } from '../src/data/narratorLines.ts';
 
-const VOICES = { sarcastic: 'am_puck', supportive: 'af_heart', grandmaster: 'bm_george', pirate: 'am_fenrir' };
+const VOICES = { sarcastic: 'am_puck', supportive: 'af_heart', grandmaster: 'bm_george', pirate: 'am_fenrir', caller: 'af_bella', analyst: 'am_michael' };
 const RATE = 24_000;
 const KBPS = 48;
 const LOUDNESS = 0.1; // the same for every line
@@ -25,6 +26,10 @@ if (existsSync(join(tools, 'models'))) Object.assign(env, { localModelPath: join
 const { KokoroTTS } = load('kokoro-js');
 // Its version for require() is empty
 const { Mp3Encoder } = await import(pathToFileURL(join(tools, 'node_modules/@breezystack/lamejs/dist/lamejs.js')).href);
+
+// Node can't follow the imports in this one by itself
+const { showcaseLines } = (await runnerImport('./src/lib/showcaseLines.ts', { configFile: false, logLevel: 'error' })).module;
+const LINES = { ...Object.fromEntries(PERSONALITIES.map((who) => [who, linesOf(who)])), ...showcaseLines() };
 
 // With three r's it says "a-er"
 const sayable = (line) => line.replaceAll('Arrr', 'Arr');
@@ -42,12 +47,12 @@ function toMp3(sound) {
   return Buffer.concat([encoder.encodeBuffer(samples), encoder.flush()].map((part) => Buffer.from(part)));
 }
 
-const chosen = PERSONALITIES.filter((who) => !process.argv[2] || who === process.argv[2]);
+const chosen = Object.keys(LINES).filter((who) => !process.argv[2] || who === process.argv[2]);
 let tts;
 for (const who of chosen) {
   const folder = join('public', 'voices', who);
   mkdirSync(folder, { recursive: true });
-  const lines = linesOf(who);
+  const lines = LINES[who];
   const wanted = new Set(lines.map((line) => basename(fileOf(who, line))));
   for (const file of readdirSync(folder)) if (file.endsWith('.mp3') && !wanted.has(file)) rmSync(join(folder, file));
 
