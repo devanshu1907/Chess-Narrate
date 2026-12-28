@@ -64,6 +64,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Season**: `/season` tells the last 20 remembered games as a story, such as the best win, the comeback and the opening that keeps winning or losing. Every chapter links to its games.
 * **Danger Sense**: Your own game plays like a film, and you press a button when you feel that something is there. It counts the moments you spotted and the false alarms, then shows what was there.
 * **Second Chance**: Goes back to the move that cost a lost game the most, and finishes it against [Maia](https://maiachess.com), a network that plays like a human near your rating. It runs in your browser (`src/lib/maiaNet.ts`). The networks in `public/maia` are GPL-3.0.
+* **Your Own Voice**: Record up to 3 minutes of talk over a game, while you step through the moves and draw arrows. The link plays the voice and the board follows it. Only the sound and the timed moves are saved, not a video (`functions/record.ts`).
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 
@@ -106,6 +107,9 @@ The two commentators can speak with Cloudflare's own AI voices (Deepgram Aura), 
 The same setup makes **radio mode** possible: the whole show becomes one audio file, so it goes on with the screen off. Without the setup the browser reads the script aloud instead.
 
 **The daily limit** for the voices is 7000 letters for all visitors together, which is two or three radio shows or about six broadcasts. That uses about 9550 of the 10,000 "neurons" that Cloudflare gives away each day, so the voices cost nothing unless something else on the same account uses Workers AI too. On the free Workers plan Cloudflare refuses anything above the allowance; on the paid plan it charges for it. A line that Cloudflare still has a copy of doesn't count. To change the limit, add a variable `VOICE_LETTERS_A_DAY` and deploy again; `0` turns the voices off. The day starts at 00:00 UTC. When the limit is reached, the browser's voices take over.
+
+### Recordings (optional, free)
+People can share recordings of their own voice once the D1 database above is bound as `VOICE_DB`; the function makes its own table. Without it they can record and listen, but not share. All visitors together can save 40 a day: `RECORDINGS_A_DAY` changes that, and `0` turns sharing off. Together they take at most 400 MB of the 500 MB in the free database, and each one is deleted after 90 days. To delete one yourself, for example after a report, run this in the database's console, with the `id` from its link: `DELETE FROM recordings WHERE id = '...'; DELETE FROM recording_sounds WHERE id = '...'`.
 
 ### The Narrator Panel's voice
 Its sentences are fixed, so each one is a recording in `public/voices`, made once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-source voice. They need no set-up and have no limit. After changing a sentence in `src/data/narratorLines.ts`, run `scripts/record-narrator.mjs` (it explains how); a test fails until you do, and on the site the browser's voice says that sentence. Comments and reviews written by Gemini, and the report card, are not recorded.
