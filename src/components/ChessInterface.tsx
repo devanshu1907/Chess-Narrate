@@ -40,6 +40,7 @@ import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
 import { copyText, hasShareMenu, sendLink } from '../lib/sendLink';
+import { track, type GameSource } from '../lib/events';
 import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -60,6 +61,7 @@ interface Show {
   side: Side | null;
   style: Style;
   memories: Memories | null;
+  source: GameSource;
 }
 
 // Sample PGN game (Fried Liver Attack)
@@ -128,6 +130,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [moves, setMoves] = useState<MoveItem[]>([]);
   const [loadedGame, setLoadedGame] = useState<{ details: GameDetails; moves: MoveItem[] } | null>(null); // who played, from the PGN
   const [playedGame, setPlayedGame] = useState<{ played: PlayedGame; moves: MoveItem[] } | null>(null); // whose game it is, if it came from a username
+  const [openedGame, setOpenedGame] = useState<{ source: GameSource; moves: MoveItem[] } | null>(null); // where it came from
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   // Both remember their position, so they lapse by themselves as soon as the board shows another one
   const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
@@ -928,8 +931,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     if (boardCalls && board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
   }, [boardCalls]);
 
-  // Opens a game, seen and told from one side if a side is given
-  const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black', played?: PlayedGame) => {
+  // Opens a game, seen and told from one side if a side is given. Without a source it is one that was open before, so it isn't counted again.
+  const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black', played?: PlayedGame, source?: GameSource) => {
     const loadId = ++loadIdRef.current;
     setIsPlaying(false);
     const key = gameKey(startFen, loadedMoves);
@@ -947,6 +950,9 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     setMoves(loadedMoves);
     setLoadedGame(details && { details, moves: loadedMoves });
     setPlayedGame(played ? { played, moves: loadedMoves } : null);
+    setOpenedGame({ source: source ?? openedGame?.source ?? 'board', moves: loadedMoves });
+    if (source && greeting) track('shared_link_opened', {});
+    else if (source) track('game_opened', { game: source });
     setLoadedFenStart(startFen);
     
     // Reset caches for the new game but keep the score of the usual starting position
@@ -971,13 +977,13 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // A shared game is told the way its sender chose, without changing what the visitor picked for themselves
   const openShared = (game: SharedGame) => {
     setStyleId(styles.some(({ id }) => id === game.style) ? game.style! : CLASSIC_ID);
-    return openGame(game, game.side ?? undefined);
+    return openGame(game, game.side ?? undefined, undefined, 'shared_link');
   };
 
   // Returns what went wrong, or nothing
   const handleLoadPgn = async (pgn: string, color?: 'white' | 'black', played?: PlayedGame) => {
     try {
-      await openGame(readPgn(pgn), color, played);
+      await openGame(readPgn(pgn), color, played, pgn === SAMPLE_PGN ? 'sample' : played ? 'username' : 'pasted');
       return '';
     } catch (err) {
       if (err instanceof PgnError) return err.message;
@@ -1504,7 +1510,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     }
   };
 
-  const currentShow = { game: currentGame, details: currentDetails, side: fanSide };
+  const currentShow = { game: currentGame, details: currentDetails, side: fanSide, source: openedGame?.moves === moves ? openedGame.source : 'board' as const };
 
   // How ready the broadcast is, in percent
   const readiness = canBroadcast ? 100
@@ -2155,7 +2161,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               isDisabled={moves.length === 0} onPlay={watchBroadcast}
             />
           ) : isStartScreen ? (
-            <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
+            <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null, source: 'homepage' }, CLASSIC_ID)} />
           ) : <>
           {/* What to do, where the panel that explains it is far below the board */}
           {gameMode === 'play' && secondChance && (
