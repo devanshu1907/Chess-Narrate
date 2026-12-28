@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { report } from '../lib/events';
 import { readInput } from '../lib/input';
 import { loadPlayer, savePlayer } from '../lib/player';
 import { unpackGame, type SharedGame } from '../lib/share';
@@ -76,7 +77,10 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
       }
     } catch (err) {
       if (!isCurrent()) return;
-      if (!(err instanceof ImportError)) console.error('Opening the game failed:', err);
+      if (!(err instanceof ImportError)) {
+        console.error('Opening the game failed:', err);
+        report('import');
+      }
       setError(err instanceof ImportError ? err.message : 'Something went wrong. Try again.');
     } finally {
       if (isCurrent()) setIsLoading(false);

@@ -29,7 +29,7 @@ import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
-import { ENGINE_URL } from '../lib/engine';
+import { NO_ANSWER, openEngine } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
@@ -40,7 +40,8 @@ import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
 import { copyText, hasShareMenu, sendLink } from '../lib/sendLink';
-import { track, type GameSource } from '../lib/events';
+import { report, track, type GameSource } from '../lib/events';
+import { problemMail } from '../lib/problemMail';
 import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -79,6 +80,8 @@ const START_SCORE = 35; // shown for the starting position until the engine has 
 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
 export const HEADLINE = 'Two commentators call your own chess game like a world final.';
+
+const PROBLEM_LINK = 'min-h-11 px-2 inline-flex items-center text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 rounded-xs focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden';
 
 interface Props {
   styles: StyleInfo[]; // the ways to tell a game, for the menu
@@ -140,6 +143,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Engine state
   const [engineStatus, setEngineStatus] = useState<'loading' | 'ready' | 'evaluating' | 'idle'>('idle');
+  const [engineFailed, setEngineFailed] = useState(false); // it didn't start, or stopped answering
   const [evalCache, setEvalCache] = useState<Record<string, number>>({});
   const [bestMovesCache, setBestMovesCache] = useState<Record<string, string>>({});
   const [depthCache, setDepthCache] = useState<Record<string, number>>({}); // how deep each score was searched
@@ -203,7 +207,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
   const startAiEngine = () => {
-    const aiWorker = new Worker(ENGINE_URL);
+    const aiWorker = openEngine();
     aiWorkerRef.current = aiWorker;
     setAiEngineStatus('loading');
 
@@ -261,8 +265,11 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Start the analysis engine. Called when the first position needs a score.
   const startEngine = () => {
-    const worker = new Worker(ENGINE_URL);
+    const worker = openEngine(() => {
+      if (workerRef.current === worker) setEngineFailed(true);
+    });
     workerRef.current = worker;
+    setEngineFailed(false);
     setEngineStatus('loading');
 
     worker.onmessage = (e: MessageEvent) => {
@@ -270,6 +277,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       
       // Parse Stockfish logs
       if (line === 'readyok') {
+        setEngineFailed(false); // it was only slow
         setEngineStatus(prev => prev === 'loading' ? 'ready' : prev);
       }
 
@@ -312,6 +320,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
         
         discardRef.current = false;
         evaluatingFenRef.current = null;
+        setEngineFailed(false);
         setEngineStatus('ready');
       }
     };
@@ -319,6 +328,32 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     // Initialize UCI protocol
     worker.postMessage('uci');
     worker.postMessage('isready');
+  };
+
+  // Ask for the running search's best move so far. An engine that doesn't even answer that has failed.
+  const stopSearch = () => {
+    if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
+    workerRef.current?.postMessage('stop');
+    evalTimeoutRef.current = setTimeout(() => { // its answer clears this
+      report('engine');
+      setEngineFailed(true);
+    }, NO_ANSWER);
+  };
+
+  // Replace a broken engine with a new one, which goes on with the positions that still wait
+  const restartEngine = () => {
+    if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
+    workerRef.current?.terminate();
+    const unfinished = evaluatingFenRef.current;
+    evaluatingFenRef.current = null;
+    evaluatingDepthRef.current = 0;
+    evaluatingLinesRef.current = 1; // what a new engine starts with
+    discardRef.current = false;
+    // Its quick look left the queue when it began. The later passes find their own positions.
+    if (unfinished && evalCache[unfinished] === undefined && [loadedFenStart, ...moves.map(m => m.fen)].includes(unfinished)) {
+      setEvalQueue(prev => [unfinished, ...prev.filter(f => f !== unfinished)]);
+    }
+    startEngine();
   };
 
   // Populate evaluation queue when moves list or start FEN changes
@@ -393,7 +428,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
         // Out of time: the engine answers "stop" with its best move and score so far, and onmessage saves them
-        if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
+        if (evaluatingFenRef.current !== nextFen) return;
+        stopSearch();
       }, 3000);
     }
   }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache, bestMovesCache, gapCache]);
@@ -412,9 +448,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // once its last "bestmove" arrives, so that reply can't be mistaken for the next position's.
   const cancelSearch = () => {
     if (!evaluatingFenRef.current || !workerRef.current) return;
-    if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
     discardRef.current = true;
-    workerRef.current.postMessage('stop');
+    stopSearch();
   };
 
   // Evaluate a new FEN immediately. One that is already waiting or running keeps its place: the
@@ -988,6 +1023,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     } catch (err) {
       if (err instanceof PgnError) return err.message;
       console.error('Could not open the game:', err);
+      report('import');
       return 'Something went wrong. Try again.';
     }
   };
@@ -2124,7 +2160,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       </div>}
 
       {/* Game Analysis Progress Bar. Hidden on phones, where it would push the board down: the line under the board counts too. */}
-      {!isStartScreen && pgnEvalPercent < 100 && (
+      {!isStartScreen && pgnEvalPercent < 100 && !engineFailed && (
         <div className="max-sm:hidden w-full bg-brand-canvas border border-brand-hairline rounded-md p-4 mb-6 shadow-lvl2 select-none animate-pulse">
           <div className="flex justify-between items-center text-xs font-mono mb-2">
             <span className="text-brand-ink font-bold flex items-center gap-1.5">
@@ -2155,10 +2191,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {greeting ? (
             <Showcase
               look={look} orientation={greeting.game.side ?? boardOrientation} position={greeting.fen}
-              title={isWaiting ? 'Starting soon…' : 'Watch the broadcast'}
-              subtitle={isWaiting ? `${readiness}% ready` : toldFrom}
-              percent={canBroadcast ? undefined : readiness}
-              isDisabled={moves.length === 0} onPlay={watchBroadcast}
+              title={engineFailed ? 'Try again' : isWaiting ? 'Starting soon…' : 'Watch the broadcast'}
+              subtitle={engineFailed ? "The chess engine couldn't be loaded." : isWaiting ? `${readiness}% ready` : toldFrom}
+              percent={canBroadcast || engineFailed ? undefined : readiness}
+              isDisabled={moves.length === 0} onPlay={engineFailed ? restartEngine : watchBroadcast}
             />
           ) : isStartScreen ? (
             <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null, source: 'homepage' }, CLASSIC_ID)} />
@@ -2380,6 +2416,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                 <span className="text-emerald-500 font-semibold">{isPlayersTurn ? 'Your Turn' : "AI's Turn"}</span>
               )}
             </>
+          ) : engineFailed ? (
+            <p role="alert" className="font-sans text-sm text-brand-danger">
+              The chess engine couldn't be loaded. Check your connection.{' '}
+              <button onClick={restartEngine} className="min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer">Try again</button>
+            </p>
           ) : (
             <>
               <span>Status: <span className="text-brand-ink capitalize">{engineStatus}</span></span>
@@ -2388,6 +2429,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </>
           )}
         </div>
+        <a href={problemMail(window.location.href, navigator.userAgent)} className={PROBLEM_LINK}>Something wrong?</a>
 
         {gameMode === 'analysis' && moves.length > 0 && (<>
           <div className="mt-4 w-full max-w-[500px] flex items-center gap-2">
@@ -2421,7 +2463,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             ))}
           </div>}
           {styleError && <p role="alert" className="mt-2 w-full max-w-[500px] text-sm text-brand-danger">{styleError}</p>}
-          <button
+          {(canBroadcast || !engineFailed) && <button
             onClick={watchBroadcast}
             className="relative overflow-hidden mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer"
           >
@@ -2430,8 +2472,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             <span className="relative">
               {canBroadcast ? 'Watch the broadcast' : isWaiting ? `Starting soon… ${readiness}% ready` : `Watch the broadcast (${readiness}% ready)`}
             </span>
-          </button>
-          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
+          </button>}
+          <p role="status" className="sr-only">{isWaiting && !engineFailed && 'The broadcast will start by itself when it is ready.'}</p>
           {canBroadcast && (
             <button
               onClick={() => startShow(setRadio, currentShow, styleId, recallGames())}
@@ -2499,7 +2541,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </h1>
           <p className="text-base text-brand-body text-balance max-w-sm">Two commentators call this game like a live event, and stop so you can play the big move.</p>
           {styleError && <p role="alert" className="text-base text-brand-danger max-w-sm">{styleError}</p>}
-          <p role="status" className="sr-only">{isWaiting && 'The broadcast will start by itself when it is ready.'}</p>
+          {engineFailed && <p role="alert" className="text-base text-brand-danger max-w-sm">The chess engine couldn't be loaded. Check your connection, then try again.</p>}
+          <p role="status" className="sr-only">{isWaiting && !engineFailed && 'The broadcast will start by itself when it is ready.'}</p>
           <button
             onClick={() => {
               setWanted(null);
@@ -2510,6 +2553,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           >
             or open the full board
           </button>
+          <a href={problemMail(window.location.href, navigator.userAgent)} className={PROBLEM_LINK}>Something wrong?</a>
         </div>
       ) : isStartScreen ? (
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
@@ -2796,7 +2840,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
             
             {/* Show evaluation progress if queue is running */}
-            {moves.length > 0 && !isGameFullyEvaluated() && (
+            {moves.length > 0 && !isGameFullyEvaluated() && !engineFailed && (
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono text-brand-accent animate-pulse">
                   Analyzing ({getEvaluatedCount()}/{moves.length + 1})

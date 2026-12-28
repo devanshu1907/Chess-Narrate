@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { sayable } from './sayable';
 
+const report = vi.fn();
+vi.mock('./events', () => ({ report }));
+
 const LINES = [
   { who: 'caller', text: 'Knight takes f7.', pause: 0 },
   { who: 'analyst', text: 'Black is winning.', pause: 0 },
@@ -52,4 +55,14 @@ it('can always make a show again that it has just made', async () => {
   for (const { who, text } of LINES) await voices.fetchSpeech(who, text, { isRadio: true });
   left = 0;
   expect(await voices.hasRoomForRadio([...LINES], signal)).toBe(true);
+});
+
+it('counts a voice that fails, but not a limit that is reached', async () => {
+  report.mockReset();
+  lineStatus = 429;
+  await voices.fetchSpeech('caller', LINES[0].text);
+  expect(report).not.toHaveBeenCalled();
+  lineStatus = 502;
+  await voices.fetchSpeech('caller', LINES[0].text);
+  expect(report).toHaveBeenCalledWith('voice');
 });

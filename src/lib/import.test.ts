@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { report } from './events';
 import { fromChesscomMonth, fromLichess, latestGames, type ChesscomGame, type LichessGame } from './import';
 
 const game = (n: number, white: string, black: string, results: [string, string], rules = 'chess'): ChesscomGame => ({
@@ -10,6 +11,8 @@ const game = (n: number, white: string, black: string, results: [string, string]
   white: { username: white, rating: 1500, result: results[0] },
   black: { username: black, rating: 1600, result: results[1] },
 });
+
+vi.mock('./events', () => ({ report: vi.fn() }));
 
 // Answers each address in turn from a list, and anything else with a 404
 const serve = (replies: Record<string, unknown>) => {
@@ -95,4 +98,14 @@ it('asks Lichess once, one game per line, and names it in errors', async () => {
   await expect(latestGames('lichess', 'Anna')).rejects.toThrow('cut short');
   serve({});
   await expect(latestGames('lichess', 'nobody')).rejects.toThrow('Lichess has no player called "nobody"');
+});
+
+it('counts a site that fails, but not a name that does not exist', async () => {
+  vi.mocked(report).mockClear();
+  serve({});
+  await expect(latestGames('chesscom', 'anna')).rejects.toThrow();
+  expect(report).not.toHaveBeenCalled();
+  vi.stubGlobal('fetch', async () => new Response('', { status: 503 }));
+  await expect(latestGames('chesscom', 'anna')).rejects.toThrow();
+  expect(report).toHaveBeenCalledExactlyOnceWith('import');
 });

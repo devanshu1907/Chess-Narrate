@@ -1,15 +1,35 @@
 // Stockfish 19 lite, hosted on this site. It loads the .wasm file next to it.
+import { report } from './events';
 import { DEEP_DEPTH } from './passes';
 
-export const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
+const ENGINE_URL = '/stockfish/stockfish-19-lite-single.js';
 
 const LONGEST_SEARCH = 3000; // then it answers with the best it has
-const NO_ANSWER = 15_000; // long enough to download the engine first
+export const NO_ANSWER = 15_000; // long enough to download the engine first
+const NO_START = 60_000; // a slow connection is no failure
+
+// Starts an engine. If that fails, it is counted and onFail is called.
+export function openEngine(onFail?: () => void): Worker {
+  const worker = new Worker(ENGINE_URL);
+  const fail = () => {
+    report('engine');
+    onFail?.();
+  };
+  const tooLong = setTimeout(fail, NO_START);
+  worker.addEventListener('message', () => clearTimeout(tooLong), { once: true }); // it introduces itself once it runs
+  worker.addEventListener('error', fail);
+  const stop = worker.terminate.bind(worker);
+  worker.terminate = () => {
+    clearTimeout(tooLong);
+    stop();
+  };
+  return worker;
+}
 
 // Scores one position at a time, for judging a move somebody just tried.
 // The analysis board has its own engine, which works through a whole game.
 export function createJudge() {
-  const worker = new Worker(ENGINE_URL);
+  const worker = openEngine();
   worker.postMessage('uci');
 
   return {
@@ -26,6 +46,7 @@ export function createJudge() {
         };
         const onError = () => {
           finish();
+          report('engine');
           reject(new Error("The engine didn't answer."));
         };
         const giveUp = setTimeout(onError, NO_ANSWER);
