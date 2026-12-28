@@ -30,3 +30,10 @@ it('gives up without an English voice', () => {
   expect(pickVoices([])).toBeNull();
   expect(pickVoices([voice('Thomas', 'fr-FR')])).toBeNull();
 });
+
+it('finds voices for another language', () => {
+  const voices = [voice('Samantha'), voice('Monica', 'es-ES'), voice('Paulina', 'es_MX')];
+  const { caller, analyst } = pickVoices(voices, 'es')!;
+  expect([caller.voice.name, analyst.voice.name].sort()).toEqual(['Monica', 'Paulina']);
+  expect(pickVoices([voice('Samantha')], 'es')).toBeNull();
+});

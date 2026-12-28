@@ -1,6 +1,7 @@
 // The commentators' better voices, made on our server (see functions/voice.ts), which has a daily limit.
 // Every call can fail, and then the browser's own voices say the line.
 import { audioContext } from './sounds';
+import { CLASSIC_ID } from './styleId';
 import type { Speaker } from './voices';
 
 const SPELLING = '2'; // browsers keep a line for 30 days. Raise this when sayable.ts changes, so they ask again.
@@ -8,18 +9,21 @@ const TOO_SLOW = 3000; // the show can't wait longer than this for a line
 
 let isOff = false; // the limit is reached, or this site has no voices. Asking again would only cost time.
 const stamps = new Map<string, string>(); // for polished lines, which the server wouldn't know otherwise
+let style = CLASSIC_ID; // the server looks a line up in its style's file
 const lines = new Map<string, Promise<AudioBuffer | null>>();
 let playing: { stop(): void } | null = null;
 let hushes = 0; // goes up when everyone has to be quiet, so a line that is still on its way isn't played
 
 export const stampLine = (who: Speaker, text: string, stamp: string) => stamps.set(`${who} ${text}`, stamp);
 
+export const setVoiceStyle = (id: string) => { style = id; };
+
 export const isVoiceOff = () => isOff;
 
 // A line as an audio file, or null if the server says no
 export async function fetchSpeech(who: Speaker, text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   const stamp = stamps.get(`${who} ${text}`);
-  const query = new URLSearchParams({ who, text, v: SPELLING, ...(stamp && { stamp }) });
+  const query = new URLSearchParams({ who, text, v: SPELLING, ...(style !== CLASSIC_ID && { style }), ...(stamp && { stamp }) });
   const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
     return response.arrayBuffer();

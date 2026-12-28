@@ -5,11 +5,14 @@
 // no database means no limit. README.md explains how to set them up.
 import { book, correct, limitFrom, today } from '../src/lib/dailyLimit';
 import { sayable } from '../src/lib/sayable';
-import { isOurLine } from '../src/lib/spokenLines';
+import { isLineOf, isOurLine } from '../src/lib/spokenLines';
 import { isStamped } from '../src/lib/stamp';
+import { parseStyle, type Style } from '../src/lib/style';
+import { isStyleId, styleAddress } from '../src/lib/styleId';
 
 interface Env {
   AI?: Ai;
+  ASSETS?: { fetch(url: string): Promise<Response> }; // the site's own files. Cloudflare always adds it.
   VOICE_DB?: D1Database;
   VOICE_LETTERS_A_DAY?: string;
   GEMINI_API_KEY?: string; // only if an AI may reword the lines, see polish.ts
@@ -44,6 +47,26 @@ async function record(ai: Ai, who: string, text: string) {
   return audio;
 }
 
+const styles = new Map<string, Style>(); // read once, because they only change with a new version of the site
+
+// Whether it is a line from the style's text file. The voices only speak English.
+async function isFromStyle(env: Env, origin: string, id: string, text: string) {
+  if (!env.ASSETS || !isStyleId(id)) return false;
+  try {
+    let style = styles.get(id);
+    if (!style) {
+      const file = await env.ASSETS.fetch(origin + styleAddress(id));
+      if (!file.ok || !file.headers.get('Content-Type')?.startsWith('text/plain')) return false;
+      style = parseStyle(id, await file.text());
+      styles.set(id, style);
+    }
+    return style.language === 'en' && isLineOf(style, text);
+  } catch (error) {
+    console.error('Could not read the style:', error);
+    return false;
+  }
+}
+
 export async function onRequestGet({ request, env, waitUntil }: { request: Request; env: Env; waitUntil(work: Promise<unknown>): void }) {
   const { AI: ai, VOICE_DB: db, GEMINI_API_KEY: key } = env;
   if (!ai || !db) return no(503, 'The voices are not set up');
@@ -56,7 +79,7 @@ export async function onRequestGet({ request, env, waitUntil }: { request: Reque
   const who = url.searchParams.get('who') ?? '';
   const text = url.searchParams.get('text') ?? '';
   const isOurs = Object.hasOwn(SPEAKERS, who)
-    && (isOurLine(text) || (!!key && (await isStamped(key, `${who} ${text}`, url.searchParams.get('stamp') ?? ''))));
+    && (isOurLine(text) || (await isFromStyle(env, url.origin, url.searchParams.get('style') ?? '', text)) || (!!key && (await isStamped(key, `${who} ${text}`, url.searchParams.get('stamp') ?? ''))));
   if (!isOurs) return no(400, 'Not a line of ours');
 
   // Rebuilt from the parts we checked, so an extra ?x=1 can't use up the allowance twice for the same line.

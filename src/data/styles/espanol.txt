@@ -1,0 +1,271 @@
+name = Español
+language = es
+
+# Las piezas llevan su artículo: {loose} es "el caballo de f7" y {Loose} es "El caballo de f7".
+# Por eso no se escribe "a" ni "de" justo antes de una pieza: saldría "de el caballo".
+# Los bandos van en plural: "Las blancas ganan".
+
+[words]
+white = las blancas
+black = las negras
+pawn = peón | el peón | un peón | peones
+knight = caballo | el caballo | un caballo | caballos
+bishop = alfil | el alfil | un alfil | alfiles
+rook = torre | la torre | una torre | torres
+queen = dama | la dama | una dama | damas
+king = rey | el rey | un rey | reyes
+placed = {piece} de {square}
+listed = {piece}
+and = y
+move = {Piece} a {square}
+take = {Piece} por {square}
+enPassant = {call} al paso
+becomes = {call} y se convierte en {piece}
+castleKingside = {Side} enrocan corto
+castleQueenside = {Side} enrocan largo
+onePoint = 1 punto
+points = {count} puntos
+noTime = menos de un segundo
+oneSecond = 1 segundo
+seconds = {count} segundos
+numbers = dos | tres | cuatro | cinco | seis | siete | ocho | nueve | diez
+onlyKing = solo el rey
+
+[caller.checkmate]
+{call}. ¡Jaque mate!
+¡Se acabó! {call}. ¡Es mate!
+{call}. ¡Jaque mate! ¡Ganan {mover}!
+¡Ahí está! {call}. ¡El rey no tiene salida!
+
+[caller.stalemate]
+{call}. Un momento. ¡Es rey ahogado!
+¡Ahogado! {call}, y la partida termina en tablas.
+
+[caller.turningPoint]
+{call}. Y aquí cambia la partida.
+Recuerden esta jugada. {call}.
+{call}. Ninguna otra jugada cuesta tanto en esta partida.
+Paren el reloj. {call}. Este es el momento clave.
+
+[caller.blunder]
+¿{call}? ¡Ay, no!
+{call}. ¡Qué error tan grave!
+No puede ser. {call}.
+¡Un regalo para {other}! {call}.
+{call}. {Mover} querrán borrar esa jugada.
+¡Desastre para {mover}! {call}.
+
+[caller.slip]
+{call}. Mmm. Eso va a costar algo.
+{Mover} dudan. {call}.
+{call}. Se oye un murmullo en la sala.
+{call}. A {other} les gusta lo que ven.
+Un pequeño tropiezo. {call}.
+{call}. Se abre una puerta para {other}.
+
+[caller.sacrifice]
+¡Un sacrificio! ¡{call}!
+¡{call}! ¡Qué valentía!
+¡{call}! ¿Quién necesita material?
+Esto no se ve todos los días. ¡{call}!
+¡{call}! ¡{Mover} juegan con fuego!
+¡Atención! ¡{call}! ¡{Loose} está en el aire!
+
+[caller.onlyMove]
+¡{call}! ¡{Mover} la encuentran!
+{call}. Por la cuerda floja, y sin caerse.
+Tenía que ser esta. {call}.
+¡{call}! ¡Ninguna otra servía!
+Sangre fría. {call}.
+
+[caller.promotion]
+¡{call}! ¡El pequeño peón lo ha logrado!
+¡Hasta el final del tablero! ¡{call}!
+
+[caller.castle]
+{call}. El rey se pone a salvo.
+{call}, y una torre entra en juego.
+
+[caller.check]
+{call}. ¡Jaque!
+¡Jaque! ¡{call}!
+{call}, y el rey está bajo ataque.
+¡Van por el rey! ¡{call}!
+{call}, jaque. {Other} tienen que responder.
+
+[caller.capture]
+{call}. Adiós. Cae {captured}.
+¡{call}! {Mover} se llevan {captured}.
+Desaparece {captured}. {call}.
+{call}. {Other} se quedan con menos fuerzas.
+Captura en el tablero. {call}.
+
+[caller.plain]
+{call}. No pierdan esto de vista.
+Vamos allá. {call}.
+{call}. Es un momento importante.
+{Mover} deciden. {call}.
+{call}. Silencio en la sala.
+Acérquense a la pantalla. {call}.
+{call}. Aquí están pasando cosas.
+La mano se levanta. {call}.
+{call}. Ahora les toca a {other}.
+Juegan {mover}. {call}.
+{call}. No aparten la mirada.
+Y así seguimos. {call}.
+
+[analyst.checkmate]
+El rey está atacado y no hay ninguna jugada legal. Eso es mate.
+{Pinned} no puede ayudar. Si se mueve, {pinner} da con el rey.
+{Mover} tienen {deficit} menos en material, y no importa nada.
+No puede huir, nadie puede cubrirlo y nadie puede capturar. Mate.
+
+[analyst.stalemate]
+El rey no está en jaque, pero {other} no tienen jugadas legales. Son tablas.
+Sin jaque y sin jugadas legales, el reglamento dice tablas.
+
+[analyst.hanging]
+{Unguarded} no tiene defensa, y {taker} puede capturar ahí.
+El problema es {loose}: ahí puede capturar {taker}.
+Miren {taker}. Puede llevarse {loose}.
+Nadie protege {unguarded}, y {taker} está al acecho.
+
+[analyst.fork]
+Es un ataque múltiple. Miren lo que ataca {forker}: {targets}.
+Una sola pieza y varios objetivos. {Forker} ataca todo esto: {targets}.
+{Other} no pueden con todo. En la mira tiene {forker} estos objetivos: {targets}.
+
+[analyst.pin]
+Es una clavada. {Pinner} apunta contra {pinned}, y detrás está el rey.
+{Pinned} no puede salir de esa línea: {pinner} daría con el rey.
+
+[analyst.skewer]
+{Skewerer} apunta contra {front}, y justo detrás está {behind}.
+Sigan la línea que empieza en {skewerer}: primero {front}, después {behind}.
+
+[analyst.sacrifice]
+{Taker} puede capturar {loose}, y aun así {mover} tienen un {chance}%.
+Parece un error, pero no lo es. {Mover} siguen con un {chance}%.
+{Mover} se lo pueden permitir. El motor les da un {chance}%.
+Al motor no le preocupa: {chance}% para {mover}.
+
+[analyst.timeTrouble]
+Y a {mover} solo les queda esto en el reloj: {clock}.
+Miren el reloj de {mover}: {clock}.
+
+[analyst.onlyMove]
+Cualquier otra jugada habría sido un error grave.
+Aquí solo había una buena jugada, y era esa.
+La segunda mejor jugada era mucho peor. Había que ser exactos.
+
+[analyst.forced]
+{Mover} no tenían elección. Era la única jugada legal.
+No hay nada que reprochar. No había otra jugada legal.
+
+[analyst.threat]
+{Prey} no tiene defensa, y {hunter} está atacando ahí.
+Ojo con {prey}: no tiene defensa, y ahí apunta {hunter}.
+{Other} tienen una pieza sin defensa: {prey}. Y ahí apunta {hunter}.
+
+[analyst.fall]
+{Mover} pasan del {before}% al {after}%.
+Antes de esa jugada, {mover} tenían un {before}%. Ahora es un {after}%.
+Las opciones de {mover} caen del {before}% al {after}%.
+Del {before}% al {after}% para {mover}. Todo por una jugada.
+
+[analyst.rise]
+{Mover} suben del {before}% al {after}%.
+Al motor le gusta: {mover} pasan del {before}% al {after}%.
+
+[analyst.material]
+Si contamos las piezas ahora mismo, {leader} tienen {lead} de ventaja.
+En este momento, {leader} van {lead} por delante en material.
+En material mandan {leader}, de momento por {lead}.
+
+[analyst.level]
+Si contamos las piezas ahora mismo, el material está igualado.
+En este momento nadie tiene ventaja de material.
+
+[analyst.chances]
+El motor da a {mover} un {chance}%.
+Las opciones de {mover} están en el {chance}%.
+Es un {chance}% para {mover} y un {otherChance}% para {other}.
+Si van con {mover}, el número es {chance}%.
+{Other} se quedan con un {otherChance}%.
+Los números dicen {chance}% para {mover}.
+¿Y cómo queda la cosa? {Mover} tienen un {chance}%.
+Según el motor, {other} cuentan con un {otherChance}%.
+Yo pongo a {mover} en el {chance}%.
+Para {other}, eso significa un {otherChance}%.
+El marcador indica un {chance}% para {mover}.
+Tras esa jugada, {mover} están en el {chance}%.
+
+[ask]
+Les toca a ustedes. ¿Qué jugarían con {mover}?
+Silencio, por favor. Juegan {mover}. ¿Qué harían ustedes?
+Ahora deciden ustedes. Mueven {mover}.
+
+[verdicts.asPlayed]
+¡{call}! ¡Correcto! Es lo que se jugó en la partida.
+¡Sí! {call}. La misma jugada de la partida.
+
+[verdicts.best]
+¡{call}! Es la primera opción del motor.
+¡Qué buen ojo! {call} es la jugada que quiere el motor.
+
+[verdicts.good]
+{call} también vale. {Mover} tienen un {chance}%.
+Buena jugada. Con eso, {mover} están en el {chance}%.
+
+[verdicts.missed]
+Esa no. {call} deja a {mover} en el {chance}%.
+Hay algo mejor. {call} deja a {mover} con un {chance}%.
+
+[verdicts.sameMistake]
+{call}. Así fue en la partida, y salió caro.
+En la partida pasó lo mismo. {call} fue un error.
+
+[lessons]
+missedMate = Había un jaque mate en el tablero. Si el rey está débil, mira todos los jaques.
+hanging = Antes de soltar una pieza, mira todo lo que el rival puede capturar.
+time = Guarda algo de tiempo en el reloj para los grandes momentos.
+missedCheck = La mejor jugada era un jaque. Mira todos los jaques antes que nada.
+missedCapture = La mejor jugada era una captura. Mira todas las capturas antes de decidir.
+general = Una jugada costó más que las demás. Cuando la partida se complique, mira dos veces.
+clean = Ningún error grave de nadie. Con jugadas sólidas se llega lejos.
+
+[radio]
+welcome = ¡Bienvenidos al ajedrez por la radio! No hace falta tablero.
+promise = Yo les diré quién va ganando y por qué.
+jump = Jugada {number}. Juegan {side}.
+verdict.winning = {Side} están ganando.
+verdict.better = {Side} están claramente mejor.
+verdict.slightly = {Side} están un poco mejor.
+verdict.even = La partida está más o menos igualada.
+why.up = Si contamos las piezas ahora mismo, {side} tienen {lead} de ventaja.
+why.level = El material está igualado, así que lo que cuenta es dónde están las piezas.
+why.down = {Side} tienen {lead} menos en material ahora mismo, pero su posición es mejor.
+why.kingInMiddle = El rey de {side} sigue en el centro, en {square}.
+why.kingInOpen = El rey de {side} está al descubierto, en {square}.
+balance.level = Los dos bandos tienen el mismo material.
+balance.uneven = {Side} tienen {lead} de ventaja en material ahora mismo, pero el otro bando lo compensa.
+board = {Side} tienen {army}. El rey está en {square}.
+end.checkmate = Es jaque mate, así que ganan {side}.
+end.win = La partida termina aquí, y ganan {side}.
+end.draw = La partida termina en tablas.
+end.open = Y aquí se detiene la partida.
+turning = El momento clave fue la jugada {number} de {side}. {call}.
+goodbye = ¡Gracias por escucharnos!
+
+[clip]
+find = ¿Encuentras la jugada?
+watch = Mira este momento.
+toMove = Juegan {side}.
+question = ¿Qué jugarías?
+next = ¿Qué pasó después?
+replay = Revive tu propia partida en chessnarrate.com
+
+[result]
+checkmate = Victoria de {name} por jaque mate
+win = Victoria de {name}
+draw = Tablas

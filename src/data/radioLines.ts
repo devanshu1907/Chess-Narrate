@@ -35,3 +35,20 @@ export const RADIO = {
   turning: 'The turning point was move {number} by {Side}. {call}.',
   goodbye: 'Thank you for listening!',
 };
+
+// What stands on a 20-second clip besides the commentators' lines
+export const CLIP = {
+  find: 'Can you find the right move?',
+  watch: 'Watch this moment.',
+  toMove: '{Side} to move.',
+  question: 'What would you play?',
+  next: 'What happened next?',
+  replay: 'Replay your own game at chessnarrate.com',
+};
+
+// How it ended, on the clip and the end card. {name} is the winner's.
+export const RESULT = {
+  checkmate: '{name} wins by checkmate',
+  win: '{name} wins',
+  draw: 'A draw',
+};

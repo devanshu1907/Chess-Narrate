@@ -59,6 +59,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Welcome Back**: Remembers the last username in the browser, and offers the newest game in one tap on the next visit.
 * **Shareable Links**: "Copy link" packs the whole game into the address, at about one character per move, so it opens for anyone with no account. Clock times are left out.
 * **Link Previews**: A shared link shows the players' names and the position before the turning point in chat apps. Two small Cloudflare functions in `functions/` do this.
+* **Styles and Languages**: The broadcast and the radio can tell a game as a football final, a boxing match or a nature documentary, or in Spanish. Each one is a text file in `src/data/styles`, and its README explains how to add another without any code.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 

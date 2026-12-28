@@ -1,13 +1,14 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import ChessInterface, { HEADLINE } from '../components/ChessInterface';
+import { STYLE_MENU } from '../lib/styleList';
 import StoryGlowCard from '../components/StoryGlowCard';
 import { STORIES } from '../data/stories';
 ---
 
 <Layout title="ChessNarrate — Strategic Analysis">
 	<section class="max-w-7xl w-full mx-auto flex flex-col gap-6 max-sm:-mt-6">
-		<ChessInterface client:only="react">
+		<ChessInterface styles={STYLE_MENU} client:only="react">
 			<!-- Shown until the board has loaded. It takes the same room, so the page doesn't jump. -->
 			<div slot="fallback" class="min-h-[calc(100dvh-8rem)] grid place-items-center">
 				<h1 class="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance text-center max-w-md">{HEADLINE}</h1>

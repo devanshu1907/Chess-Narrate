@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BeatGame } from '../lib/beats';
+import { setVoiceStyle } from '../lib/cloudVoices';
 import { commentate } from '../lib/commentary';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { radioScript } from '../lib/radio';
 import { makeRadioFile } from '../lib/radioFile';
 import { playSound } from '../lib/sounds';
+import type { Style } from '../lib/style';
 import { hush, loadVoices, speak, unlockVoices } from '../lib/voices';
 
 interface Props {
   game: BeatGame; // with every score already in it
   details: GameDetails | null;
   side: Side | null; // whose fans the commentators are
+  style: Style; // how they tell it
   onClose: () => void;
 }
 
@@ -19,8 +22,9 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 // The game as a radio show. It is one audio file, so it goes on when the screen is off.
 // Without our better voices there is no file, and the browser reads the script aloud while the page stays open.
-export default function Radio({ game, details, side, onClose }: Props) {
-  const script = useMemo(() => radioScript(game, commentate(game, side), details), [game, side, details]);
+export default function Radio({ game, details, side, style, onClose }: Props) {
+  const script = useMemo(() => radioScript(game, commentate(game, side, style), details, style), [game, side, details, style]);
+  const isEnglish = style.language === 'en'; // the better voices speak nothing else
   const title = `${sideName('white', details)} v ${sideName('black', details)}`;
 
   const [done, setDone] = useState(0);
@@ -47,6 +51,8 @@ export default function Radio({ game, details, side, onClose }: Props) {
   }, []);
 
   useEffect(() => {
+    if (!isEnglish) return setHasNoFile(true);
+    setVoiceStyle(style.id);
     const stopper = new AbortController();
     let url = '';
     setDone(0);
@@ -64,7 +70,7 @@ export default function Radio({ game, details, side, onClose }: Props) {
       stopper.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [script]);
+  }, [script, isEnglish, style]);
 
   // The title and the buttons on the lock screen. "Next" and "previous" go from moment to moment.
   useEffect(() => {
@@ -113,7 +119,7 @@ export default function Radio({ game, details, side, onClose }: Props) {
     const run = ++runRef.current;
     setIsReading(true);
     setIsMute(false);
-    const voices = await loadVoices();
+    const voices = await loadVoices(style.language);
     if (nextRef.current >= script.length) nextRef.current = 0;
     for (; nextRef.current < script.length; nextRef.current++) {
       const { who, text, pause, knock } = script[nextRef.current];
@@ -158,6 +164,7 @@ export default function Radio({ game, details, side, onClose }: Props) {
         <p role="status">
           {show ? 'Your radio show is ready. Press play, and turn the screen off if you like.'
             : isMute ? "Your browser couldn't read this aloud. The whole script is below."
+            : hasNoFile && !isEnglish ? 'The radio voices only speak English. Your browser can read the show aloud if it has a voice for this language, but only while this page stays open.'
             : hasNoFile ? "The radio voices aren't available right now. Your browser can read the show aloud, but only while this page stays open."
             : 'Making your radio show. This can take a minute.'}
         </p>
@@ -178,7 +185,7 @@ export default function Radio({ game, details, side, onClose }: Props) {
           <summary className="min-h-11 flex items-center font-semibold cursor-pointer">Read the script</summary>
           {script.map(({ who, text, isChapter }, i) => (
             <p key={i} className={isChapter ? 'mt-5' : 'mt-1.5'}>
-              <b className={who === 'caller' ? 'text-brand-accent' : 'text-emerald-600'}>{who === 'caller' ? 'Caller' : 'Analyst'}</b> {text}
+              <b className={who === 'caller' ? 'text-brand-accent' : 'text-emerald-600'}>{who === 'caller' ? 'Caller' : 'Analyst'}</b> <span lang={style.language}>{text}</span>
             </p>
           ))}
         </details>
