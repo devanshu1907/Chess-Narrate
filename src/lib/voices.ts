@@ -19,12 +19,12 @@ const person = (voice: SpeechSynthesisVoice) => voice.name.replace(/\(.*\)/, '')
 const rank = (voice: SpeechSynthesisVoice) =>
   (GOOD.test(voice.name) ? 4 : 0) + (/google/i.test(voice.name) ? 2 : 0) + (/^en[-_](us|gb)/i.test(voice.lang) ? 1 : 0);
 
-// Two different English voices, with different accents if possible. With only one, the pitch tells them apart.
-// Null if the device can't speak English.
-export function pickVoices(voices: SpeechSynthesisVoice[]): Record<Speaker, Voice> | null {
-  const english = voices.filter(({ lang }) => /^en\b|^en[-_]/i.test(lang));
-  const real = english.filter(({ name }) => !JOKES.test(name));
-  const best = (real.length ? real : english).sort((a, b) => rank(b) - rank(a));
+// Two different voices for a language, with different accents if possible. With only one, the pitch tells them apart.
+// Null if the device can't speak it.
+export function pickVoices(voices: SpeechSynthesisVoice[], language = 'en'): Record<Speaker, Voice> | null {
+  const speakers = voices.filter(({ lang }) => lang.toLowerCase().split(/[-_]/)[0] === language);
+  const real = speakers.filter(({ name }) => !JOKES.test(name));
+  const best = (real.length ? real : speakers).sort((a, b) => rank(b) - rank(a));
   const caller = best[0];
   if (!caller) return null;
 
@@ -45,16 +45,17 @@ export function unlockVoices() {
 }
 
 // Chrome's list is empty until it has loaded, and it doesn't say so if there is nothing to load
-export function loadVoices(): Promise<Record<Speaker, Voice> | null> {
+export function loadVoices(language = 'en'): Promise<Record<Speaker, Voice> | null> {
   const speech = synth();
   if (!speech) return Promise.resolve(null);
-  const ready = pickVoices(speech.getVoices());
-  if (ready) return Promise.resolve(ready);
+  const ready = pickVoices(speech.getVoices(), language);
+  // Another language may simply not be there, and then every line would wait for nothing
+  if (ready || (language !== 'en' && speech.getVoices().length)) return Promise.resolve(ready);
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);
       speech.removeEventListener('voiceschanged', finish);
-      resolve(pickVoices(speech.getVoices()));
+      resolve(pickVoices(speech.getVoices(), language));
     };
     const timer = setTimeout(finish, 1000);
     speech.addEventListener('voiceschanged', finish);

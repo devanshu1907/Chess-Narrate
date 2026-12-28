@@ -5,12 +5,14 @@ import { CLIP_HEIGHT, CLIP_WIDTH, loadClipArt, recordClip } from '../lib/clipVid
 import type { Commentary } from '../lib/commentary';
 import type { useLook } from '../lib/look';
 import type { GameDetails, Side } from '../lib/pgn';
+import type { Style } from '../lib/style';
 
 interface Props {
   game: BeatGame;
   commentary: Commentary[];
   details: GameDetails | null;
   orientation: Side;
+  style: Style;
   look: ReturnType<typeof useLook>;
   onBack: () => void;
 }
@@ -18,8 +20,8 @@ interface Props {
 const LEFT_PAGE = 'left the page';
 
 // Records the key moment as a tall video. It plays while it records, so the visitor sees what they get.
-export default function ClipMaker({ game, commentary, details, orientation, look, onBack }: Props) {
-  const clip = useMemo(() => planClip(game, commentary, details, orientation), [game, commentary, details, orientation]);
+export default function ClipMaker({ game, commentary, details, orientation, style, look, onBack }: Props) {
+  const clip = useMemo(() => planClip(game, commentary, details, orientation, style), [game, commentary, details, orientation, style]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lookRef = useRef(look); // as it was at the start: the clip shouldn't change halfway
   const [attempt, setAttempt] = useState(0);

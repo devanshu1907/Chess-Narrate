@@ -1,0 +1,191 @@
+name = Boxing match
+language = en
+
+[caller.checkmate]
+{call}! Checkmate! It is a knockout!
+{call}! Down goes the king! {Mover} wins by knockout!
+Ring the bell! {call}! That is checkmate!
+{call}! Checkmate! Raise the arm of {Mover}!
+
+[caller.stalemate]
+{call}. Stalemate! The judges call it a draw!
+Both corners look stunned. {call}, and it is stalemate!
+
+[caller.turningPoint]
+{call}. And {Mover} walks right onto the big one!
+{call}. That is the punch that turns this fight.
+The guard comes down at the worst moment. {call}.
+
+[caller.blunder]
+{call}? Oh, {Mover} dropped the guard!
+{call}! That is a glass jaw on show!
+{Mover} swings and misses! {call}!
+Ouch! {call}. {Mover} will feel that in the morning.
+{call}. Somebody get {Mover} some ice.
+
+[caller.slip]
+{call}. {Mover} is a little flat-footed there.
+{call}. That one leaves an opening.
+{Mover} stumbles. {call}.
+{call}. {Other} saw that.
+A wild swing from {Mover}. {call}.
+{call}. The corner is shouting for the hands to go up.
+
+[caller.sacrifice]
+{call}! {Mover} takes a punch to land a bigger one!
+Chin out! {call}! {Mover} dares {Other} to hit it!
+{call}! The {loose} is right there, and {Mover} does not care!
+No fear at all! {call}!
+{call}! Now that is a haymaker!
+
+[caller.onlyMove]
+{call}! Slips the punch by an inch!
+Off the ropes! {call}! {Mover} is still standing!
+{call}! What reflexes from {Mover}!
+Ducks just in time! {call}!
+
+[caller.promotion]
+{call}! The flyweight just became a {promoted}!
+From the bottom of the card to the top! {call}!
+
+[caller.castle]
+{call}. Gloves up, chin down.
+{Mover} goes back to the corner. {call}.
+
+[caller.check]
+{call}! Check! Straight to the body of the king!
+A jab at the king! {call}!
+{call}, check! {Other} has to cover up!
+{Mover} comes out swinging! {call}! Check!
+
+[caller.capture]
+{call}! {Mover} lands one, and the {captured} is down!
+{call}. The {captured} is out for the count.
+Bang! {call}! No more {captured}!
+{call}. {Mover} takes the {captured} clean off the canvas.
+A clean hit on the {captured}! {call}.
+
+[caller.plain]
+{call}. {Mover} circles.
+{call}. The two of them are sizing each other up.
+Light on the feet. {call}.
+{call}. The front row leans in.
+{Mover} moves in. {call}.
+{call}. You can feel the heat from the lights.
+Jab, step, jab. {call}.
+{call}. {Other} keeps the gloves up.
+Here comes {Mover}. {call}.
+{call}. Nobody in this hall is sitting down.
+{call}. What has {Other} got in reply?
+{Mover} picks a spot. {call}.
+
+[analyst.checkmate]
+The king is on the ropes with nowhere to go. No block, no escape.
+The {pinned} cannot step in. The {pinner} has it pinned to the king.
+{Mover} was {deficit} lighter in material, and still got the knockout.
+You can count to ten if you like. That king has no legal move left.
+
+[analyst.stalemate]
+{Other} is not in check but has no legal move. That goes down as a draw.
+Nobody is hurt, and nobody can move. The rules say it is a draw.
+
+[analyst.hanging]
+The guard is down. The {taker} can take the {loose}.
+Nobody is covering the {unguarded}, and the {taker} has the reach.
+That leaves the {loose} open. One swing from the {taker} would do it.
+The {unguarded} has no defender. The {taker} only has to step in.
+
+[analyst.fork]
+A combination! The {forker} attacks {targets}.
+You cannot block both sides at once. The {forker} hits {targets}.
+One glove, more than one target. The {forker} is on {targets}.
+
+[analyst.pin]
+The {pinned} is caught on the ropes. The {pinner} pins it to the king.
+The {pinner} has the {pinned} in a clinch, right in front of the king.
+
+[analyst.skewer]
+That punch goes right through. The {skewerer} hits the {front}, and then comes the {behind}.
+The {front} takes the first hit from the {skewerer}. The {behind} is next in line.
+
+[analyst.sacrifice]
+The {taker} can take the {loose}. {Mover} still has a {chance}% chance.
+It takes guts. {Mover} is on {chance}% even so.
+Yes, the {taker} can hit the {loose}. {Mover} has a counterpunch in mind.
+The engine is not worried. It gives {Mover} {chance}%.
+
+[analyst.timeTrouble]
+The bell is coming. {Mover} has {clock} left.
+{Mover} is fighting the clock too. Only {clock} to go.
+
+[analyst.onlyMove]
+Any other move would have been a blunder. No room for error in this ring.
+There was one good answer, and {Mover} threw it.
+The second-best move was far worse. That is ring craft.
+
+[analyst.forced]
+{Mover} had no choice. It was the only legal move.
+Backed into the corner. Nothing else was legal.
+
+[analyst.threat]
+The {prey} has no cover, and the {hunter} is attacking it.
+See the {hunter} lining it up? The {prey} is undefended.
+{Other} should watch the {hunter}. Nobody is defending the {prey}.
+
+[analyst.fall]
+That hurts on the scorecards. {Mover} goes from {before}% to {after}%.
+{Mover} had {before}% a moment ago. Now it is {after}%.
+The legs are wobbling. {Mover} is down from {before}% to {after}%.
+From {before}% to {after}%. {Mover} needs to clear the head.
+
+[analyst.rise]
+{Mover} wins that exchange, up from {before}% to {after}%.
+Good footwork. {Mover} climbs from {before}% to {after}%.
+
+[analyst.material]
+On the scales, {Leader} is {lead} heavier right now.
+Weigh them in at this moment, and {Leader} is {lead} up in material.
+{Leader} has a {lead} edge in material for now. Every pound counts.
+
+[analyst.level]
+They weigh exactly the same in material right now.
+Put them both on the scales, and material is even at this moment.
+
+[analyst.chances]
+The judges have {Mover} on {chance}%.
+Ringside, the engine gives {Mover} {chance}%.
+That is {chance}% for {Mover} and {otherChance}% for {Other} on my card.
+{Other} is still in there with {otherChance}%.
+The betting says {chance}% for {Mover}.
+I score it {chance}% for {Mover}.
+In the {Other} corner, they are looking at {otherChance}%.
+After that one, {Mover} has a {chance}% chance.
+My notebook says {chance}% for {Mover}.
+Where does this fight stand? {Mover} is on {chance}%.
+For {Other}, it is {otherChance}% at this point.
+The scorecard reads {chance}% to {otherChance}%, and {Mover} is the first number.
+
+[ask]
+You are in the ring now. What do you throw for {Mover}?
+The bell rings for you. {Mover} to move. Your move.
+Gloves on. {Mover} needs a punch, and you get to pick it.
+
+[verdicts.asPlayed]
+{call}! Right on the button! That is what was played.
+Boom! {call}, the same punch as in the game.
+
+[verdicts.best]
+{call}! A perfect hook! That is the engine's first choice.
+Champion material! {call} is the move the engine wants.
+
+[verdicts.good]
+{call} lands too. {Mover} has a {chance}% chance.
+A solid hit. {Mover} is on {chance}% after that.
+
+[verdicts.missed]
+Blocked! {call} leaves {Mover} on {chance}%.
+That one hits thin air. {call} leaves {Mover} with {chance}%.
+
+[verdicts.sameMistake]
+{call}. The same swing as in the game, and it missed there too.
+That is how it went in the real fight. {call} was a mistake.

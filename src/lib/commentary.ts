@@ -1,15 +1,16 @@
 // Turns the big moments into two lines each: the caller's and the analyst's. The words are in data/lines.ts,
-// and in data/fanLines.ts for commentators who cheer for one side.
+// in data/fanLines.ts for commentators who cheer for one side, and in data/styles for the other styles.
 // Everything said comes from the fact sheet, the clock or the engine's scores. If a blank can't be filled,
 // the line isn't used.
-import type { Color } from 'chess.js';
-import { FANS, type LineSet } from '../data/fanLines';
-import { ANALYST, CALLER, type AnalystTopic, type CallerTopic } from '../data/lines';
+import { FANS } from '../data/fanLines';
+import type { AnalystTopic, CallerTopic } from '../data/lines';
 import { findBeats, type Beat, type BeatGame } from './beats';
 import { moveFacts, type AttackedPiece, type Facts, type PieceAt } from './facts';
 import { gradeMove, isWhiteToMove, winChance } from './grade';
 import { VALUE } from './moves';
 import type { Side } from './pgn';
+import { CLASSIC, type Style } from './style';
+import { fillLine, listOf, pieceWord, placed, pointsOf, readAloud, sideWord, timeLeft, type Words } from './words';
 
 export interface Commentary extends Beat {
   caller: string;
@@ -34,28 +35,7 @@ export const BLANKS = [
 export type Blank = (typeof BLANKS)[number];
 type Blanks = Partial<Record<Blank, string>>;
 
-const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-const SIDE: Record<Color, string> = { w: 'White', b: 'Black' };
-
-const named = ({ type, square }: PieceAt) => `${PIECE[type]} on ${square}`;
-const points = (count: number) => (count === 1 ? '1 point' : `${count} points`);
 const isWorth = (piece: PieceAt) => VALUE[piece.type];
-
-function list(pieces: PieceAt[]) {
-  const names = pieces.map((piece) => `the ${named(piece)}`);
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-}
-
-// The move as a commentator says it: "Knight takes f7", "White castles kingside"
-export function readAloud(facts: Facts) {
-  if (facts.castled) return `${SIDE[facts.moved.color]} castles ${facts.castled}`;
-  const piece = facts.promoted ? 'pawn' : PIECE[facts.moved.type];
-  const isEnPassant = facts.captured && facts.captured.square !== facts.moved.square;
-  return piece[0].toUpperCase() + piece.slice(1)
-    + (facts.captured ? ' takes ' : ' to ') + facts.moved.square
-    + (isEnPassant ? ' en passant' : '')
-    + (facts.promoted ? ` and becomes a ${PIECE[facts.moved.type]}` : '');
-}
 
 // What the other side wins by taking this, at least on the first trade
 const lossOf = (target: AttackedPiece) =>
@@ -72,12 +52,9 @@ export function findLoose(facts: Facts): AttackedPiece | null {
 // Never 0 or 100, because nothing is certain until it's checkmate
 const percent = (chance: number) => Math.min(99, Math.max(1, Math.round(chance)));
 
-function timeLeft(clock: number) {
-  const seconds = Math.floor(clock);
-  return seconds < 1 ? 'less than a second' : seconds === 1 ? '1 second' : `${seconds} seconds`;
-}
-
-function describe(beat: Beat, game: BeatGame) {
+function describe(beat: Beat, game: BeatGame, words: Words) {
+  const named = (piece: PieceAt) => placed(piece, words);
+  const points = (count: number) => pointsOf(count, words);
   const move = game.moves[beat.index];
   const fenBefore = beat.index === 0 ? game.startFen : game.moves[beat.index - 1].fen;
   const facts = moveFacts(fenBefore, move.san);
@@ -104,18 +81,18 @@ function describe(beat: Beat, game: BeatGame) {
   const { leader, lead } = facts.material;
 
   const blanks: Blanks = {
-    call: readAloud(facts),
-    Mover: SIDE[mover],
-    Other: SIDE[other],
-    captured: facts.captured && PIECE[facts.captured.type],
-    promoted: facts.promoted ? PIECE[facts.moved.type] : undefined,
+    call: readAloud(facts, words),
+    Mover: sideWord(mover, words),
+    Other: sideWord(other, words),
+    captured: facts.captured && pieceWord(facts.captured.type, 'inSentence', words),
+    promoted: facts.promoted ? pieceWord(facts.moved.type, 'inSentence', words) : undefined,
     loose: loose ? named(loose) : undefined,
     taker: loose ? named(loose.attackers[0]) : undefined,
     unguarded: loose && !loose.defenders.length ? named(loose) : undefined,
     prey: prey && named(prey),
     hunter: prey && named(prey.attackers[0]),
     forker: fork && named(fork.by),
-    targets: fork && list(fork.targets),
+    targets: fork && listOf(fork.targets, words),
     pinned: pin && named(pin.pinned),
     pinner: pin && named(pin.by),
     skewerer: skewer && named(skewer.by),
@@ -125,10 +102,10 @@ function describe(beat: Beat, game: BeatGame) {
     after: String(after),
     chance: String(after),
     otherChance: String(100 - after),
-    Leader: leader ? SIDE[leader] : undefined,
+    Leader: leader ? sideWord(leader, words) : undefined,
     lead: leader ? points(lead) : undefined,
     deficit: leader === other ? points(lead) : undefined,
-    clock: has('time_trouble') && move.clock !== undefined ? timeLeft(move.clock) : undefined,
+    clock: has('time_trouble') && move.clock !== undefined ? timeLeft(move.clock, words) : undefined,
   };
 
   // The best thing to talk about comes first
@@ -170,27 +147,14 @@ function describe(beat: Beat, game: BeatGame) {
   return { mover, blanks, caller: trueOnes(caller), analyst: trueOnes(analyst) };
 }
 
-// Null if a blank has nothing to go in it
-export function fillLine(line: string, blanks: Blanks): string | null {
-  let isComplete = true;
-  const text = line.replace(/\{(\w+)\}/g, (_, blank: Blank) => {
-    const value = blanks[blank];
-    if (value === undefined) isComplete = false;
-    return value ?? '';
-  });
-  return isComplete ? text : null;
-}
-
 // A number that depends only on the moves, so a game always sounds the same but two games don't sound alike
 const seedOf = (game: BeatGame) =>
   [...game.moves.map(({ san }) => san).join(' ')].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 7);
 
-const NEUTRAL: LineSet = { caller: CALLER, analyst: ANALYST };
-
 // The moments of a game with what the commentators say about them. No line is used twice.
-// With a side, they are its fans: the same moments and the same facts, in other words.
+// With a side, they are its fans: the same moments and the same facts, in other words. Only the classic style has fans.
 // Like findBeats, it leaves out moves the engine hasn't scored, so ask when the analysis is done.
-export function commentate(game: BeatGame, side: Side | null = null): Commentary[] {
+export function commentate(game: BeatGame, side: Side | null = null, style: Style = CLASSIC): Commentary[] {
   const seed = seedOf(game);
   const used = new Set<string>();
 
@@ -210,8 +174,8 @@ export function commentate(game: BeatGame, side: Side | null = null): Commentary
   };
 
   return findBeats(game).map((beat) => {
-    const { mover, blanks, caller, analyst } = describe(beat, game);
-    const lines = !side ? NEUTRAL : side[0] === mover ? FANS.ours : FANS.theirs;
+    const { mover, blanks, caller, analyst } = describe(beat, game, style.words);
+    const lines = !side || style !== CLASSIC ? style : side[0] === mover ? FANS.ours : FANS.theirs;
     return { ...beat, caller: say(lines.caller, caller, blanks), analyst: say(lines.analyst, analyst, blanks) };
   });
 }

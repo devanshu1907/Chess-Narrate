@@ -1,0 +1,193 @@
+name = Nature documentary
+language = en
+
+# Quiet voices, as if the pieces could hear us.
+
+[caller.checkmate]
+{call}. Checkmate. And the plain falls silent.
+The hunt is over. {call}. Checkmate.
+{call}. The old king lies down for the last time. Checkmate.
+{call}. Checkmate. {Mover} rules this valley now.
+
+[caller.stalemate]
+{call}. Stalemate. Neither animal will eat tonight.
+{call}, and all at once nothing can move. Stalemate.
+
+[caller.turningPoint]
+{call}. In the wild, one step like that decides a season.
+Watch closely, for everything changes here. {call}.
+{call}. The herd will not forget this moment.
+
+[caller.blunder]
+{call}? A dangerous place to drink.
+{call}. {Mover} has wandered away from the herd.
+A twig snaps. {call}. {Other} lifts its head.
+{call}. Nature is rarely kind to a step like that.
+Oh dear. {call}.
+
+[caller.slip]
+{call}. An uncertain step.
+{Mover} strays from the path. {call}.
+{call}. The ground is softer here than it looked.
+{call}. Somewhere in the grass, {Other} takes note.
+A moment of confusion. {call}.
+{call}. The wind has changed, and {Mover} has not noticed.
+
+[caller.sacrifice]
+{call}. Remarkable. {Mover} offers up the {loose}.
+And now, something we rarely get to film. {call}.
+{call}. The {loose} is bait, and {Mover} is waiting.
+{call}. It looks like madness. It is instinct.
+Extraordinary. {call}. {Mover} leaves the {loose} in the open.
+
+[caller.onlyMove]
+{call}. A narrow ledge, crossed safely.
+One path through the thicket. {call}. {Mover} finds it.
+{call}. Survival, by the width of a whisker.
+Every other trail leads to danger. {call}.
+
+[caller.promotion]
+{call}. The caterpillar becomes a {promoted}.
+After a long migration, the smallest of them all transforms. {call}.
+
+[caller.castle]
+{call}. The king returns to his burrow.
+As the weather turns, the king seeks shelter. {call}.
+
+[caller.check]
+{call}. Check. The king catches a scent on the wind.
+{call}. The king is being stalked. Check.
+A sudden dash across the plain! {call}! Check!
+{call}, check. {Other} must react at once.
+
+[caller.capture]
+{call}. And just like that, the {captured} is gone.
+{call}. {Mover} feeds on the {captured}.
+A rustle, a leap. {call}. The {captured} never saw it coming.
+{call}. The circle of life takes a {captured}.
+It is over in a heartbeat. {call}. One {captured} fewer.
+
+[caller.plain]
+{call}. Calm, for now.
+{Mover} steps into the clearing. {call}.
+{call}. The others look up, then go back to grazing.
+Slowly, carefully. {call}.
+{call}. Dawn breaks over the board.
+Our cameras have waited weeks for this. {call}.
+{call}. {Other} watches from the long grass.
+{Mover} marks its territory. {call}.
+{call}. We must be very quiet here.
+Something stirs. {call}.
+{call}. The balance of the valley hangs on moments like this.
+Hidden among the reeds, we see it. {call}.
+
+[analyst.checkmate]
+Every way out is watched. The king has nowhere left to run.
+The {pinned} can only look on. The {pinner} has it pinned to the king.
+{Mover} is {deficit} smaller in material. In nature, size is not everything.
+There is no shelter, no rescue and no escape. This king was caught.
+
+[analyst.stalemate]
+{Other} is not under attack, yet has no legal move. The rules call this a draw.
+A strange peace. No check, no legal move, and so a draw.
+
+[analyst.hanging]
+The {unguarded} is alone, far from the herd. The {taker} can take it.
+The {taker} has picked up a trail. It leads to the {loose}.
+Out in the open stands the {loose}, within reach of the {taker}.
+No one protects the {unguarded}, and the {taker} is hungry.
+
+[analyst.fork]
+A skilled hunter picks more than one target. The {forker} attacks {targets}.
+The {forker} has a choice of prey: {targets}.
+From a single perch, the {forker} threatens {targets}.
+
+[analyst.pin]
+The {pinned} dares not move. Behind it stands the king, and the {pinner} is watching.
+Like a beetle on a card, the {pinned} is pinned to its king by the {pinner}.
+
+[analyst.skewer]
+The {skewerer} sees the {front}, and hiding right behind it, the {behind}.
+First the {front}, then the {behind}. The {skewerer} hunts in a straight line.
+
+[analyst.sacrifice]
+The {taker} can take the {loose}. {Mover} still has a {chance}% chance of survival.
+A costly display, but it works. {Mover} is on {chance}%.
+The {loose} is there for the {taker} to take. It may be a trap.
+The engine is not alarmed. It gives {Mover} {chance}%.
+
+[analyst.timeTrouble]
+The light is fading. {Mover} has {clock} left.
+Winter is close for {Mover}. Only {clock} remain on the clock.
+
+[analyst.onlyMove]
+Any other step would have been a blunder. The margins out here are thin.
+There was one safe crossing, and {Mover} took it.
+The next best move was far worse. Instinct does not get sharper than this.
+
+[analyst.forced]
+{Mover} had no choice. It was the only legal move.
+There was only one way to go. Nothing else was legal.
+
+[analyst.threat]
+The {prey} stands without a defender, and the {hunter} is attacking it.
+Notice the {hunter}, perfectly still. It is watching the {prey}, which nobody defends.
+The {prey} has strayed. It is undefended, and the {hunter} knows.
+
+[analyst.fall]
+The odds of survival drop. {Mover} goes from {before}% to {after}%.
+A moment ago, {Mover} stood at {before}%. Now it is {after}%.
+A harsh season for {Mover}, down from {before}% to {after}%.
+From {before}% to {after}%. For {Mover}, the river has risen.
+
+[analyst.rise]
+Conditions improve for {Mover}, from {before}% to {after}%.
+{Mover} adapts, and climbs from {before}% to {after}%.
+
+[analyst.material]
+By weight, {Leader} is the larger animal right now, by {lead}.
+At this moment, {Leader} has gathered {lead} more in material.
+{Leader} is {lead} ahead in material for now. A good winter store.
+
+[analyst.level]
+For now, both have gathered exactly as much material.
+In material, the two are evenly matched at this moment.
+
+[analyst.chances]
+Our researchers give {Mover} a {chance}% chance.
+For {Mover}, the odds of survival are {chance}%.
+The balance here is {chance}% for {Mover} and {otherChance}% for {Other}.
+{Other} holds on to {otherChance}% of the habitat.
+The instruments show {chance}% for {Mover}.
+In this climate, {Mover} has a {chance}% chance.
+Our field notes say {chance}% for {Mover}.
+Life finds a way. For {Other}, that way is {otherChance}% wide.
+We measure {chance}% for {Mover} at this time of year.
+From our hide, we count {chance}% for {Mover}.
+The engine, a patient observer, gives {Other} {otherChance}%.
+{Mover} can expect to survive {chance}% of the time.
+
+[ask]
+Imagine you are part of the herd. What would you do as {Mover}?
+The animal hesitates. {Mover} to move, and the choice is yours.
+We put down the camera. For once, you decide. Your move for {Mover}.
+
+[verdicts.asPlayed]
+{call}. Pure instinct. That is exactly what was played.
+{call}. You move like a native. It is the move from the game.
+
+[verdicts.best]
+{call}. Magnificent. That is the engine's first choice.
+A perfect specimen of a move. {call} is what the engine wants.
+
+[verdicts.good]
+{call} will do nicely. {Mover} has a {chance}% chance.
+A healthy choice. {Mover} is on {chance}% after that.
+
+[verdicts.missed]
+Sadly, no. {call} leaves {Mover} on {chance}%.
+There is a safer trail. {call} leaves {Mover} with {chance}%.
+
+[verdicts.sameMistake]
+{call}. History repeats itself. In the game, this was a mistake.
+The real {Mover} took this very path, and it was costly. {call}.

@@ -155,3 +155,22 @@ it('says the day is over when Cloudflare does', async () => {
   run.mockResolvedValueOnce(Response.json({ errors: [{ message: words }] }, { status: 429 }));
   expect((await ask()).status).toBe(429);
 });
+
+it('says the lines of an English style, and only when asked for that style', async () => {
+  const files: Record<string, string> = {
+    '/styles/test.txt': 'name = Test\nlanguage = en\n[ask]\nPenalty to {Mover}!\n',
+    '/styles/broken.txt': 'Penalty to White!',
+  };
+  const ASSETS = { fetch: async (url: string) => {
+    const text = files[new URL(url).pathname];
+    return new Response(text ?? 'Not found', { status: text ? 200 : 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  } };
+  const line = 'Penalty to White!';
+  expect((await ask(line, { env: { ASSETS }, more: '&style=test' })).status).toBe(200);
+  expect((await ask('Penalty to me!', { env: { ASSETS }, more: '&style=test' })).status).toBe(400);
+  for (const more of ['', '&style=broken', '&style=missing', '&style=../voice']) {
+    expect((await ask(line, { env: { ASSETS }, more })).status, more).toBe(400);
+  }
+  expect((await ask(line, { more: '&style=test' })).status).toBe(400);
+  expect(run).toHaveBeenCalledTimes(1);
+});

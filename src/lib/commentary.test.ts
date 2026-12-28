@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { FANS } from '../data/fanLines';
-import { ANALYST, CALLER } from '../data/lines';
+import { FANS, type LineSet } from '../data/fanLines';
 import { MAX_BEATS, type BeatGame } from './beats';
 import { BLANKS, commentate } from './commentary';
 import { moveFacts } from './facts';
 import { GAME_NAMES, loadGame as load } from './fixtures/load';
 import { playMove } from './moves';
 import type { Side } from './pgn';
+import { CLASSIC, type Style } from './style';
+import { STYLES } from './styleList';
 
-const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
-const SETS = { neutral: { caller: CALLER, analyst: ANALYST }, ...FANS };
-const linesOf = ({ caller, analyst }: (typeof SETS)['ours']) => [caller, analyst].flatMap((lines) => Object.values(lines).flat());
+const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' } as const;
+const SETS = { neutral: CLASSIC, ...FANS, ...Object.fromEntries(STYLES.map((style) => [style.id, style])) };
+const linesOf = ({ caller, analyst }: LineSet) => [caller, analyst].flatMap((lines) => Object.values(lines).flat());
 const NEUTRAL_LINES = linesOf(SETS.neutral);
-const ALL_LINES = Object.values(SETS).flatMap(linesOf);
+// An English style may leave a topic to the classic one
+const ALL_LINES = [...new Set(Object.values(SETS).flatMap(linesOf))];
 
 // Random legal moves with random scores and clocks. No real game is this wild, so it reaches the rare topics.
 function randomGame(seed: number, startFen = new Chess().fen()): BeatGame {
@@ -43,8 +45,13 @@ function randomGame(seed: number, startFen = new Chess().fen()): BeatGame {
 }
 
 // Everything that has to be true of what is said about a game
-function check(game: BeatGame, side: Side | null = null) {
-  const commentary = commentate(game, side);
+function check(game: BeatGame, side: Side | null = null, style: Style = CLASSIC) {
+  const commentary = commentate(game, side, style);
+  // "the knight on f7" or "El caballo de f7"
+  const placed = Object.entries(NAMES).map(([type, name]) => {
+    const words = style.words.placed.replace('{piece}', style.words[name].split('|')[1].trim()).replace('{square}', '([a-h][1-8])');
+    return { type, pattern: new RegExp(words, 'gi') };
+  });
   const said = commentary.flatMap(({ caller, analyst }) => [caller, analyst]);
   expect(new Set(said).size).toBe(said.length);
 
@@ -57,8 +64,8 @@ function check(game: BeatGame, side: Side | null = null) {
       expect(text).not.toMatch(/[{}]|undefined|NaN/);
       for (const square of text.match(/\b[a-h][1-8]\b/g) ?? []) expect(onSheet, text).toContain(square);
       // "knight on f7" means there is a knight on f7
-      for (const [, piece, square] of text.matchAll(/(pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])/g)) {
-        expect(NAMES[board.get(square as 'a1')!.type], text).toBe(piece);
+      for (const { type, pattern } of placed) {
+        for (const [, square] of text.matchAll(pattern)) expect(board.get(square as 'a1')!.type, text).toBe(type);
       }
       // "our knight on f7" means it belongs to the side they cheer for
       for (const [, whose, square] of text.matchAll(/\b(our|their) (?:pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])/gi)) {
@@ -79,6 +86,7 @@ function checkBothSides(game: BeatGame) {
     expect(new Set([caller, black[i].caller, neutral[i].caller]).size).toBe(3);
     expect(new Set([analyst, black[i].analyst, neutral[i].analyst]).size).toBe(3);
   });
+  for (const style of STYLES) expect(facts(check(game, null, style))).toEqual(facts(neutral));
   return neutral;
 }
 
@@ -92,13 +100,16 @@ function oneMove(fen: string, san: string, before: number, after: number, extra:
 describe('the lines', () => {
   it('are about 150, and all different', () => {
     expect(NEUTRAL_LINES.length).toBeGreaterThanOrEqual(140);
-    expect(new Set(ALL_LINES).size).toBe(ALL_LINES.length);
+    for (const set of Object.values(SETS)) expect(new Set(linesOf(set)).size).toBe(linesOf(set).length);
+    const { neutral, ours, theirs } = SETS;
+    const classic = [neutral, ours, theirs].flatMap(linesOf);
+    expect(new Set(classic).size).toBe(classic.length);
   });
 
   it.each(ALL_LINES)('%s', (line) => {
     expect(line.length).toBeLessThanOrEqual(110);
-    const blanks = [...line.matchAll(/\{(.*?)\}/g)].map(([, blank]) => blank);
-    expect(BLANKS).toEqual(expect.arrayContaining(blanks));
+    const blanks = [...line.matchAll(/\{(.*?)\}/g)].map(([, blank]) => blank.toLowerCase());
+    expect(BLANKS.map((blank) => blank.toLowerCase())).toEqual(expect.arrayContaining(blanks));
     // Squares and numbers only come from the facts
     const words = line.replace(/\{.*?\}/g, '');
     expect(words).not.toMatch(/\d|[{}]/);
@@ -110,7 +121,7 @@ describe('the lines', () => {
       expect(lines.length).toBeGreaterThanOrEqual(MAX_BEATS);
       for (const line of lines) {
         for (const [, blank] of line.matchAll(/\{(.*?)\}/g)) {
-          expect(['call', 'Mover', 'Other', 'chance', 'otherChance']).toContain(blank);
+          expect(['call', 'mover', 'other', 'chance', 'otherchance'], line).toContain(blank.toLowerCase());
         }
       }
     }
@@ -120,8 +131,8 @@ describe('the lines', () => {
 // These topics are tried without knowing whether they are true. Only a blank that can't be filled stops a false line.
 it.each(Object.entries(SETS))('%s: a line that needs a fact has its blank', (_, { analyst }) => {
   const needs = {
-    hanging: /\{(loose|unguarded|taker)\}/, fork: /\{forker\}/, pin: /\{pinned\}/, skewer: /\{skewerer\}/,
-    timeTrouble: /\{clock\}/, threat: /\{prey\}/, material: /\{Leader\}/,
+    hanging: /\{(loose|unguarded|taker)\}/i, fork: /\{forker\}/i, pin: /\{pinned\}/i, skewer: /\{skewerer\}/i,
+    timeTrouble: /\{clock\}/i, threat: /\{prey\}/i, material: /\{Leader\}/i,
   };
   for (const [topic, blank] of Object.entries(needs)) {
     for (const line of analyst[topic as keyof typeof needs]) expect(line).toMatch(blank);

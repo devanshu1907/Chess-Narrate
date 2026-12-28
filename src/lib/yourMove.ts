@@ -1,9 +1,10 @@
 // The moments when the commentators stop and the viewer plays
-import { YOUR_MOVE } from '../data/lines';
+import type { YOUR_MOVE } from '../data/lines';
 import type { Beat, BeatGame } from './beats';
-import { fillLine, readAloud } from './commentary';
 import { moveFacts } from './facts';
 import { isWhiteToMove, winChance } from './grade';
+import { CLASSIC, type Style } from './style';
+import { fill, readAloud, sideWord } from './words';
 
 export type Verdict = keyof typeof YOUR_MOVE.verdicts;
 
@@ -63,16 +64,23 @@ export function judgeAttempt(game: BeatGame, index: number, attempt: Attempt, sc
 
 export const isRight = (verdict: Verdict) => verdict !== 'missed' && verdict !== 'sameMistake';
 
-const side = (game: BeatGame, index: number) => (isWhiteToMove(positionBefore(game, index)) ? 'White' : 'Black');
+const side = (game: BeatGame, index: number, { words }: Style) => sideWord(isWhiteToMove(positionBefore(game, index)) ? 'w' : 'b', words);
 const pick = (lines: string[], index: number) => lines[index % lines.length];
 
-export const askLine = (game: BeatGame, index: number) => fillLine(pick(YOUR_MOVE.ask, index), { Mover: side(game, index) })!;
+export const askLine = (game: BeatGame, index: number, style: Style = CLASSIC) =>
+  fill(pick(style.ask, index), { Mover: side(game, index, style) });
 
-export function verdictLine(game: BeatGame, index: number, attempt: Attempt, { verdict, chance }: ReturnType<typeof judgeAttempt>) {
-  return fillLine(pick(YOUR_MOVE.verdicts[verdict], index), {
-    call: readAloud(moveFacts(positionBefore(game, index), attempt.san)),
-    Mover: side(game, index),
+export function verdictLine(
+  game: BeatGame,
+  index: number,
+  attempt: Attempt,
+  { verdict, chance }: ReturnType<typeof judgeAttempt>,
+  style: Style = CLASSIC,
+) {
+  return fill(pick(style.verdicts[verdict], index), {
+    call: readAloud(moveFacts(positionBefore(game, index), attempt.san), style.words),
+    Mover: side(game, index, style),
     chance: String(Math.min(99, Math.max(1, Math.round(chance)))),
-  })!;
+  });
 }
 
