@@ -1,3 +1,5 @@
+import { report } from './events';
+
 // Asks Maia for a move. It plays like a human of the chosen rating, mistakes included.
 const NO_NEWS = 30_000; // without a move, or another piece of the network's file (about 1 MB)
 
@@ -26,6 +28,7 @@ function ask(rating: number, fens?: string[]): Promise<string | undefined> {
     const fail = () => {
       finish();
       if (worker === asked) stopMaia(); // the next try starts afresh
+      report('maia');
       reject(new Error("Maia didn't answer."));
     };
     // Nobody waits for a network that is only being fetched early, so that never runs out of time

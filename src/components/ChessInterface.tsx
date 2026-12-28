@@ -29,7 +29,7 @@ import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
-import { ENGINE_URL } from '../lib/engine';
+import { NO_ANSWER, openEngine } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
@@ -40,7 +40,8 @@ import type { BeatGame } from '../lib/beats';
 import type { Style } from '../lib/style';
 import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
 import { copyText, hasShareMenu, sendLink } from '../lib/sendLink';
-import { track, type GameSource } from '../lib/events';
+import { report, track, type GameSource } from '../lib/events';
+import { problemMail } from '../lib/problemMail';
 import { greetingFen, shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -79,6 +80,8 @@ const START_SCORE = 35; // shown for the starting position until the engine has 
 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
 export const HEADLINE = 'Two commentators call your own chess game like a world final.';
+
+const PROBLEM_LINK = 'min-h-11 px-2 inline-flex items-center text-sm text-brand-body hover:text-brand-ink underline underline-offset-4 rounded-xs focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden';
 
 interface Props {
   styles: StyleInfo[]; // the ways to tell a game, for the menu
@@ -203,7 +206,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
   const startAiEngine = () => {
-    const aiWorker = new Worker(ENGINE_URL);
+    const aiWorker = openEngine();
     aiWorkerRef.current = aiWorker;
     setAiEngineStatus('loading');
 
@@ -261,7 +264,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Start the analysis engine. Called when the first position needs a score.
   const startEngine = () => {
-    const worker = new Worker(ENGINE_URL);
+    const worker = openEngine();
     workerRef.current = worker;
     setEngineStatus('loading');
 
@@ -393,7 +396,9 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
       evalTimeoutRef.current = setTimeout(() => {
         // Out of time: the engine answers "stop" with its best move and score so far, and onmessage saves them
-        if (evaluatingFenRef.current === nextFen) workerRef.current?.postMessage('stop');
+        if (evaluatingFenRef.current !== nextFen) return;
+        workerRef.current?.postMessage('stop');
+        evalTimeoutRef.current = setTimeout(() => report('engine'), NO_ANSWER); // its answer clears this
       }, 3000);
     }
   }, [evalQueue, engineStatus, moves, loadedFenStart, evalCache, depthCache, bestMovesCache, gapCache]);
@@ -988,6 +993,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     } catch (err) {
       if (err instanceof PgnError) return err.message;
       console.error('Could not open the game:', err);
+      report('import');
       return 'Something went wrong. Try again.';
     }
   };
@@ -2388,6 +2394,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </>
           )}
         </div>
+        <a href={problemMail(window.location.href, navigator.userAgent)} className={PROBLEM_LINK}>Something wrong?</a>
 
         {gameMode === 'analysis' && moves.length > 0 && (<>
           <div className="mt-4 w-full max-w-[500px] flex items-center gap-2">
@@ -2510,6 +2517,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           >
             or open the full board
           </button>
+          <a href={problemMail(window.location.href, navigator.userAgent)} className={PROBLEM_LINK}>Something wrong?</a>
         </div>
       ) : isStartScreen ? (
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">

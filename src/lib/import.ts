@@ -1,3 +1,5 @@
+import { report } from './events';
+
 // Gets a player's latest games straight from Chess.com's or Lichess's public API. No key and no server of ours involved.
 export const SITES = { chesscom: 'Chess.com', lichess: 'Lichess' };
 export type Site = keyof typeof SITES;
@@ -47,14 +49,17 @@ async function get<T>(site: Site, url: string, user: string, parse: (text: strin
   try {
     res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
   } catch {
+    report('import');
     throw new ImportError(`Couldn't reach ${name}. Check your connection and try again.`);
   }
   if (res.status === 404) throw new ImportError(`${name} has no player called "${user}". Check the spelling and the site.`);
+  if (!res.ok) report('import');
   if (res.status === 429) throw new ImportError(`${name} is busy. Wait a minute and try again.`);
   if (!res.ok) throw new ImportError(`${name} didn't answer properly (error ${res.status}). Try again later.`);
   try {
     return parse(await res.text());
   } catch {
+    report('import');
     throw new ImportError(`${name}'s answer was cut short. Try again.`);
   }
 }
@@ -155,8 +160,9 @@ export async function lichessGamePgn(id: string): Promise<string> {
       signal: AbortSignal.timeout(15000),
     });
     if (res.ok) return await res.text();
+    if (res.status !== 404) report('import');
   } catch {
-    // Browsers hide Lichess's "not found" for a game, so it looks the same as having no connection
+    // Browsers hide Lichess's "not found" for a game, so it looks the same as having no connection. That is why it isn't counted.
   }
   throw new ImportError("Lichess didn't send this game. Check the link and your connection, then try again.");
 }

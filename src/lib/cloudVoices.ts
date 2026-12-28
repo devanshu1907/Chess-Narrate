@@ -1,5 +1,6 @@
 // The commentators' better voices, made on our server (see functions/voice.ts), which has a daily limit.
 // Every call can fail, and then the browser's own voices say the line.
+import { report } from './events';
 import { sayable } from './sayable';
 import { audioContext } from './sounds';
 import { CLASSIC_ID } from './styleId';
@@ -40,12 +41,17 @@ export async function fetchSpeech(who: Speaker, text: string, { signal, isRadio 
   const key = `${who} ${text}`;
   const stamp = stamps.get(key);
   const query = new URLSearchParams({ who, text, v: SPELLING, ...(style !== CLASSIC_ID && { style }), ...(stamp && { stamp }), ...(isRadio && { for: 'radio' }) });
-  const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) });
+  const response = await fetch(`/voice?${query}`, { signal: AbortSignal.any([AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]) }).catch((error) => {
+    if (!signal?.aborted) report('voice');
+    throw error;
+  });
   if (response.ok && response.headers.get('Content-Type')?.startsWith('audio/')) {
     const sound = await response.arrayBuffer();
     if (isRadio) radioLines.add(key);
     return sound;
   }
+  // Reaching the limit is no failure, and neither is a host without our functions
+  if (![404, 429].includes(response.status)) report('voice');
   // 400 and 502 are about this line only, and the radio's limit is reached before the one for broadcasts
   if (![400, 502].includes(response.status) && !(isRadio && response.status === 429)) isOff = true;
   return null;

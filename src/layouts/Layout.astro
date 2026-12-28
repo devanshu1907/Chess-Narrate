@@ -98,6 +98,10 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 			const shared = location.pathname.match(/^\/[gv](?=\/|$)/);
 			gtag('config', 'G-W17ZH9SVK0', shared ? { page_location: location.origin + shared[0] + '/' } : {});
 		</script>
+		<script>
+			import { watchPage } from '../lib/events';
+			watchPage();
+		</script>
 	</head>
 	<body class="bg-brand-bg text-brand-ink min-h-screen flex flex-col antialiased relative overflow-x-hidden">
 		<!-- Background Mesh Gradient -->
