@@ -28,10 +28,24 @@ it('counts an engine that breaks or never starts', () => {
 });
 
 it('does not count one that runs, or that was stopped first', () => {
-  openEngine().dispatchEvent(new MessageEvent('message', { data: 'Stockfish 19' }));
-  openEngine().terminate();
+  const onFail = vi.fn();
+  openEngine(onFail).dispatchEvent(new MessageEvent('message', { data: 'Stockfish 19' }));
+  openEngine(onFail).terminate();
   vi.advanceTimersByTime(60_000);
   expect(report).not.toHaveBeenCalled();
+  expect(onFail).not.toHaveBeenCalled();
+});
+
+it('tells whoever opened it that it failed', () => {
+  const onBreak = vi.fn();
+  openEngine(onBreak).dispatchEvent(new Event('error'));
+  expect(onBreak).toHaveBeenCalled();
+  const onNoStart = vi.fn();
+  openEngine(onNoStart);
+  vi.advanceTimersByTime(59_000);
+  expect(onNoStart).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1000);
+  expect(onNoStart).toHaveBeenCalledOnce();
 });
 
 it('counts a judge that gives no answer', async () => {

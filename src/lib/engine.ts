@@ -8,10 +8,13 @@ const LONGEST_SEARCH = 3000; // then it answers with the best it has
 export const NO_ANSWER = 15_000; // long enough to download the engine first
 const NO_START = 60_000; // a slow connection is no failure
 
-// Starts an engine, and counts it if that fails
-export function openEngine(): Worker {
+// Starts an engine. If that fails, it is counted and onFail is called.
+export function openEngine(onFail?: () => void): Worker {
   const worker = new Worker(ENGINE_URL);
-  const fail = () => report('engine');
+  const fail = () => {
+    report('engine');
+    onFail?.();
+  };
   const tooLong = setTimeout(fail, NO_START);
   worker.addEventListener('message', () => clearTimeout(tooLong), { once: true }); // it introduces itself once it runs
   worker.addEventListener('error', fail);
