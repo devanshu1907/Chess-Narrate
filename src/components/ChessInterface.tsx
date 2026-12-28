@@ -89,6 +89,7 @@ interface SecondChance {
   side: Side;
   from: number; // the half-move that went wrong
   rating: number; // which Maia
+  before: MoveItem[]; // the moves up to there. They're on the board until the visitor makes theirs.
 }
 
 export default function ChessInterface({ styles, isSharedGame = false }: Props) {
@@ -817,12 +818,23 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     window.speechSynthesis.speak(utterance);
   };
 
+  // A second chance whose first move is still to be found
+  const isBeforeTry = gameMode === 'play' && !!secondChance && moves === secondChance.before;
+  const lastTime = secondChance
+    ? moveLabel(secondChance.before.at(-1)?.fen ?? secondChance.game.startFen, secondChance.game.moves[secondChance.from].san) : '';
   const isMaiaLoading = !!secondChance && loadedMaia !== secondChance.rating;
 
   // Trigger narration logic when current position changes
   useEffect(() => {
     const activeFen = currentMoveIndex === -1 ? loadedFenStart : moves[currentMoveIndex]?.fen;
     if (!activeFen) return;
+
+    // Nothing about the opponent's last move, which would give away what to look for
+    if (isBeforeTry) {
+      narrationIdRef.current++;
+      setNarratorText(`Second chance. Last time it was ${lastTime}. Find something better.`);
+      return;
+    }
 
     // Check if settings or FEN changed to prevent redundant commentary triggers
     const settingsChanged = lastSettingsRef.current.personality !== narratorPersonality || lastSettingsRef.current.useGemini !== useGemini;
@@ -907,7 +919,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     };
 
     generateCommentary();
-  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
+  }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak, isBeforeTry, lastTime]);
 
   // On phones the box and its list can be far below the board. It waits for the new layout, where the board may have moved.
   const showBoard = () => setBoardCalls((calls) => calls + 1);
@@ -1051,11 +1063,11 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   };
 
   // Back to the position before the move that went wrong, with the moves up to there still in the list
-  const startSecondChance = (chance: SecondChance) => {
+  const startSecondChance = (chance: Omit<SecondChance, 'before'>) => {
     const before = chance.game.moves.slice(0, chance.from);
     loadIdRef.current++;
     setIsPlaying(false);
-    setSecondChance({ ...chance }); // a new object, so starting over forgets an answer on its way
+    setSecondChance({ ...chance, before }); // a new object, so starting over forgets an answer on its way
     setMaiaFailed(false);
     // If it can't be fetched yet, the first move tries again and says so
     loadMaia(chance.rating).then(() => setLoadedMaia(chance.rating), () => {});
@@ -1183,7 +1195,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // The rules live in src/lib/grade.ts
   const gradedGame = { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves };
   const getMoveQualityInfo = (index: number) => gradeMove(index, gradedGame);
-  const better = betterMove(currentMoveIndex, gradedGame);
+  const better = isBeforeTry ? null : betterMove(currentMoveIndex, gradedGame);
 
   // Helper to calculate summary statistics for white and black
   const calculateStats = () => {
@@ -1549,7 +1561,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       }
     };
     
-    const qualityInfo = getMoveQualityInfo(currentMoveIndex);
+    const qualityInfo = isBeforeTry ? null : getMoveQualityInfo(currentMoveIndex);
     if (qualityInfo) {
       const highlightColors: Record<string, string> = {
         book: 'rgba(139, 90, 43, 0.25)',
@@ -1844,7 +1856,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     const isDestination = currentMove && currentMove.to === square;
     
     let badge = null;
-    if (isDestination) {
+    if (isDestination && !isBeforeTry) {
       const qualityInfo = getMoveQualityInfo(currentMoveIndex);
       if (qualityInfo && qualityInfo.icon && qualityInfo.badgeColor) {
         badge = (
@@ -1874,7 +1886,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         )}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets, isBeforeTry]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1973,7 +1985,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </AnimatePresence>
             
             {/* Dynamic move rating sub-label */}
-            {currentMoveIndex !== -1 && getMoveQualityInfo(currentMoveIndex) && (
+            {currentMoveIndex !== -1 && !isBeforeTry && getMoveQualityInfo(currentMoveIndex) && (
               <div className="mt-2 text-xs font-mono flex items-center gap-1.5 select-none">
                 <span className={getMoveQualityInfo(currentMoveIndex)!.colorClass}>
                   {getMoveQualityInfo(currentMoveIndex)!.label}
@@ -2145,6 +2157,20 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : isStartScreen ? (
             <Showcase look={look} orientation={boardOrientation} position={SHOWCASE_POSITION} title="Watch the Opera Game" subtitle="Paris, 1858. Find the mate." onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
           ) : <>
+          {/* What to do, where the panel that explains it is far below the board */}
+          {gameMode === 'play' && secondChance && (
+            <p role="status" className="lg:hidden w-full max-w-[500px] min-h-11 flex items-center justify-center text-center text-base text-brand-ink">
+              {maiaFailed ? (
+                <span>
+                  Maia couldn't be loaded.{' '}
+                  <button onClick={() => setMaiaFailed(false)} className="min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer">Try again</button>
+                </span>
+              ) : gameStatus !== 'active' ? 'The game is over.'
+                : isBeforeTry ? <span>Last time it was <b>{lastTime}</b>. Find something better.</span>
+                : isAiThinking ? (isMaiaLoading ? 'Loading Maia…' : 'Maia is thinking…')
+                : 'Your turn. Finish the game.'}
+            </p>
+          )}
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
@@ -2631,9 +2657,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               <h2 className="text-base font-semibold text-brand-ink pr-10">Second chance</h2>
               <p className="text-sm text-brand-body leading-relaxed wrap-anywhere">
                 You play {secondChance.side}. Last time it was{' '}
-                <b className="text-brand-ink">
-                  {moveLabel(secondChance.game.moves[secondChance.from - 1]?.fen ?? secondChance.game.startFen, secondChance.game.moves[secondChance.from].san)}
-                </b>. Find something better, and finish the game.
+                <b className="text-brand-ink">{lastTime}</b>. Find something better, and finish the game.
               </p>
               <p className="text-sm text-brand-body leading-relaxed">
                 Your opponent is <a href="https://maiachess.com" target="_blank" rel="noopener noreferrer" className="text-brand-accent underline underline-offset-2">Maia</a>,
