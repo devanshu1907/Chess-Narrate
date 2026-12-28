@@ -109,3 +109,32 @@ it('leaves out what the engine has not scored yet', () => {
   expect(findBeats({ ...game, evalCache: {} })).toEqual([]);
   expect(turningPoint({ ...game, evalCache: {} })).toBeNull();
 });
+
+describe('in a known opening', () => {
+  // The King's Gambit, with the score after each move
+  const gambit = (scores: number[], bookMoves?: number): BeatGame => {
+    const chess = new Chess();
+    const startFen = chess.fen();
+    const moves = ['e4', 'e5', 'f4', 'exf4', 'Nf3', 'g5'].map((san) => playMove(chess, san));
+    const fens = [startFen, ...moves.map(({ fen }) => fen)];
+    return { moves, startFen, bookMoves, bestMovesCache: {}, evalCache: Object.fromEntries(fens.map((fen, i) => [fen, scores[i]])) };
+  };
+  const slip = [30, 30, 30, -40, -40, -40, -40]; // 2. f4 costs an inaccuracy
+  const blunder = [30, 30, 30, -300, -300, -300, -300];
+
+  it('leaves out a small slip, which would count anywhere else', () => {
+    expect(gradeMove(2, gambit(slip, 6))!.quality).toBe('dubious');
+    expect(sans(gambit(slip))).toEqual(['f4']);
+    expect(turningPoint(gambit(slip))!.index).toBe(2);
+    expect(findBeats(gambit(slip, 6))).toEqual([]);
+    expect(turningPoint(gambit(slip, 6))).toBeNull();
+  });
+
+  it('still counts a blunder', () => {
+    expect(beatFor(gambit(blunder, 6), 'f4')!.reasons).toContain('turning_point');
+  });
+
+  it('counts a slip after the opening is over', () => {
+    expect(sans(gambit(slip, 2))).toEqual(['f4']);
+  });
+});
