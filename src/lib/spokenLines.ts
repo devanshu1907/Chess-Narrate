@@ -2,6 +2,7 @@
 // read out something else at our cost.
 import { FANS } from '../data/fanLines';
 import { ANALYST, CALLER, LESSONS, YOUR_MOVE } from '../data/lines';
+import { NARRATOR } from '../data/narratorLines';
 import { RADIO } from '../data/radioLines';
 import { LONGEST_LINE } from './check';
 import type { Blank } from './commentary';
@@ -35,6 +36,6 @@ const toPattern = (line: string) =>
 const allLines = (set: object | string): string[] =>
   typeof set === 'string' ? [set] : Object.values(set).flatMap(allLines);
 
-const PATTERNS = allLines([CALLER, ANALYST, FANS, YOUR_MOVE, RADIO, LESSONS]).map(toPattern);
+const PATTERNS = allLines([CALLER, ANALYST, FANS, YOUR_MOVE, RADIO, LESSONS, NARRATOR]).map(toPattern);
 
 export const isOurLine = (text: string) => text.length <= LONGEST_LINE && PATTERNS.some((pattern) => pattern.test(text));

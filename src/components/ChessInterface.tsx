@@ -27,7 +27,9 @@ import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
 import { ENGINE_URL } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS } from '../lib/showcase';
+import { hushLines, sayLine } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
+import { isNarratorLine, NARRATOR } from '../data/narratorLines';
 import type { BeatGame } from '../lib/beats';
 
 // Downloads after the page, so it doesn't hold up the board
@@ -96,7 +98,8 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [narratorPersonality, setNarratorPersonality] = useState<'sarcastic' | 'supportive' | 'grandmaster' | 'pirate'>('sarcastic');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [useGemini, setUseGemini] = useState(false);
-  const [narratorText, setNarratorText] = useState("Greetings, commander. Make a move on the board or load a game, and I'll analyze the strategic narrative.");
+  const speechRef = useRef(0); // goes up when the narrator stops, so a voice that answers late stays quiet
+  const [narratorText, setNarratorText] = useState(NARRATOR.greeting);
   const [displayedNarration, setDisplayedNarration] = useState('');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -168,10 +171,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
       aiWorkerRef.current = null;
       workerRef.current = null;
       if (evalTimeoutRef.current) clearTimeout(evalTimeoutRef.current);
-      stopGeminiAudio();
-      if (typeof window !== 'undefined' && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeaking();
     };
   }, []);
 
@@ -648,15 +648,19 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     return () => { slide.cancel(); };
   }, [chartPathD]);
 
+  // Whichever voice is speaking
+  const stopSpeaking = () => {
+    speechRef.current++;
+    stopGeminiAudio();
+    hushLines();
+    hush();
+    setIsPlayingAudio(false);
+  };
+
   // Speak narrator commentary (TTS)
   const speakText = (text: string) => {
-    // 1. Always stop any ongoing Gemini audio
-    stopGeminiAudio();
-    
-    // 2. Always cancel any ongoing browser speech
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeaking();
+    const speech = speechRef.current;
 
     const cleanText = text
       .replace(/\[.*?\]/g, '') // strip brackets
@@ -667,7 +671,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     
     if (!cleanText) return;
 
-    // 3. If Gemini is enabled and key is available, use Gemini TTS
+    // If Gemini is enabled and key is available, use Gemini TTS
     if (useGemini && geminiApiKey.trim()) {
       setIsPlayingAudio(true);
       speakTextWithGemini(cleanText, narratorPersonality, geminiApiKey)
@@ -682,8 +686,16 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
           setTtsErrorMessage(err.message || String(err));
           fallbackSpeak(cleanText);
         });
+    } else if (isNarratorLine(text)) {
+      // The commentators' better voice, or the browser's if that one can't
+      setIsPlayingAudio(true);
+      sayLine('analyst', text).then((wasSaid) => {
+        if (speech !== speechRef.current) return; // stopped, or something else is being said
+        setIsPlayingAudio(false);
+        if (!wasSaid) fallbackSpeak(cleanText);
+      });
     } else {
-      // 4. Otherwise use fallback local browser speech synthesis
+      // Otherwise use fallback local browser speech synthesis
       fallbackSpeak(cleanText);
     }
   };
@@ -714,8 +726,12 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
       utterance.rate = 1.05;
     }
     
-    utterance.onend = () => setIsPlayingAudio(false);
-    utterance.onerror = () => setIsPlayingAudio(false);
+    const speech = speechRef.current;
+    const finish = () => {
+      if (speech === speechRef.current) setIsPlayingAudio(false);
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
     
     setIsPlayingAudio(true);
     window.speechSynthesis.speak(utterance);
@@ -739,7 +755,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     lastNarratedQualityRef.current = verdict;
 
     if (currentMoveIndex === -1) {
-      setNarratorText("Ready to analyze. Make a move or choose a historical game to step through the moves.");
+      setNarratorText(NARRATOR.ready);
       lastNarratedFenRef.current = activeFen;
       lastSettingsRef.current = { personality: narratorPersonality, useGemini };
       return;
@@ -1729,8 +1745,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             <button
               onClick={() => {
                 if (isPlayingAudio) {
-                  window.speechSynthesis.cancel();
-                  setIsPlayingAudio(false);
+                  stopSpeaking();
                 } else {
                   speakText(narratorText);
                 }

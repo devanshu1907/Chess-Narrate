@@ -2,11 +2,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { onRequestGet } from '../../functions/voice';
+import { sayable } from './sayable';
 import { stamp } from './stamp';
 
 const LINE = 'Knight takes f7. Checkmate!';
 const lineNumber = (i: number) => `Knight takes ${'abcdefgh'[i % 8]}${1 + (Math.floor(i / 8) % 8)}. Checkmate!`;
-const LETTERS = LINE.length;
+const LETTERS = sayable(LINE).length;
 const spoken = () => new Response('sound', { headers: { 'Content-Type': 'audio/mpeg' } });
 
 let sqlite: DatabaseSync;
@@ -57,7 +58,7 @@ it('says a line and counts its letters', async () => {
   expect(response.headers.get('Content-Type')).toBe('audio/mpeg');
   expect(await response.text()).toBe('sound');
   expect(used()).toEqual([LETTERS]);
-  expect(run.mock.calls[0][1]).toEqual({ text: LINE, speaker: 'asteria' });
+  expect(run.mock.calls[0][1]).toEqual({ text: 'Knight takes Eff seven. Checkmate!', speaker: 'asteria' });
 });
 
 it('makes a line once, whatever is added to the address', async () => {
@@ -68,12 +69,13 @@ it('makes a line once, whatever is added to the address', async () => {
 });
 
 it('never goes over the limit, even when everyone asks at once', async () => {
-  const env = { VOICE_LETTERS_A_DAY: String(LETTERS * 4 + 5) };
+  const four = [0, 1, 2, 3].reduce((sum, i) => sum + sayable(lineNumber(i)).length, 0);
+  const env = { VOICE_LETTERS_A_DAY: String(four + 5) };
   const answers = await Promise.all(Array.from({ length: 50 }, (_, i) => ask(lineNumber(i), { env })));
   expect(answers.filter(({ status }) => status === 200)).toHaveLength(4);
   expect(answers.filter(({ status }) => status === 429)).toHaveLength(46);
   expect(run).toHaveBeenCalledTimes(4);
-  expect(used()).toEqual([LETTERS * 4]);
+  expect(used()).toEqual([four]);
 });
 
 it('stays inside what Cloudflare gives away', async () => {
