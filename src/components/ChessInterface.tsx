@@ -10,6 +10,13 @@ import { animate } from 'animejs';
 import { gameAccuracy } from '../lib/accuracy';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import { PgnError, readPgn, type GameDetails, type PgnGame } from '../lib/pgn';
+import { shareLink, unpackGame } from '../lib/share';
+import type { ImportedGame } from '../lib/import';
+import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
+import WelcomeBack from './WelcomeBack';
+import GameImport from './GameImport';
+import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
 import LookPicker from './LookPicker';
 import { useLook } from '../lib/look';
@@ -36,12 +43,16 @@ const START_SCORE = 35; // shown for the starting position until the engine has 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
 export const HEADLINE = 'Paste your chess game and get a comment on every move.';
 
-export default function ChessInterface() {
+interface Props {
+  isSharedGame?: boolean; // the page's address holds the game to open
+}
+
+export default function ChessInterface({ isSharedGame = false }: Props) {
   const look = useLook();
-  const [hasStarted, setHasStarted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'pgn' | 'fen'>('pgn');
-  const [inputText, setInputText] = useState('');
-  const [error, setError] = useState('');
+  const [hasStarted, setHasStarted] = useState(isSharedGame);
+  const [linkError, setLinkError] = useState('');
+  const [player, setPlayer] = useState(() => (isSharedGame ? null : loadPlayer())); // someone to welcome back
+  const [playerGames, setPlayerGames] = useState<ImportedGame[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
 
   // Play vs AI state
@@ -57,12 +68,13 @@ export default function ChessInterface() {
   const [positionFen, setPositionFen] = useState(SAMPLE_FEN);
   const [loadedFenStart, setLoadedFenStart] = useState(SAMPLE_FEN);
   const [moves, setMoves] = useState<MoveItem[]>([]);
+  const [loadedGame, setLoadedGame] = useState<{ details: GameDetails; moves: MoveItem[] } | null>(null); // who played, from the PGN
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   // Both remember their position, so they lapse by themselves as soon as the board shows another one
   const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
   const [promoting, setPromoting] = useState<{ fen: string; from: string; to: string } | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
-  const [copiedText, setCopiedText] = useState<'fen' | 'pgn' | null>(null);
+  const [copiedText, setCopiedText] = useState<'fen' | 'pgn' | 'link' | null>(null);
 
   // Engine state
   const [engineStatus, setEngineStatus] = useState<'loading' | 'ready' | 'evaluating' | 'idle'>('idle');
@@ -794,103 +806,103 @@ export default function ChessInterface() {
     generateCommentary();
   }, [currentMoveIndex, moves, loadedFenStart, evalCache, bestMovesCache, gapCache, opening, narratorPersonality, useGemini, geminiApiKey, autoSpeak]);
 
-  // Load PGN
-  const handleLoadPgn = async (pgnStr: string) => {
+  // On phones the box and its list are far below the board
+  const showBoard = () => {
+    const board = document.getElementById('board');
+    if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' });
+  };
+
+  // Opens a game, seen from one side if a side is given
+  const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black') => {
     const loadId = ++loadIdRef.current;
-    setError('');
     setIsPlaying(false);
+    const key = gameKey(startFen, loadedMoves);
+    const saved = await loadAnalysis(key);
+    if (loadId !== loadIdRef.current) return;
+    unsavedGameRef.current = saved ? '' : key;
+
+    // Interrupt any current evaluation
+    cancelSearch();
+    newGameRef.current = true;
+
+    if (color) setBoardOrientation(color);
+    setMoves(loadedMoves);
+    setLoadedGame(details && { details, moves: loadedMoves });
+    setLoadedFenStart(startFen);
+    
+    // Reset caches for the new game but keep the score of the usual starting position
+    const positions = [startFen, ...loadedMoves.map(m => m.fen)];
+    setEvalCache(saved?.evalCache ?? (startFen === SAMPLE_FEN ? { [SAMPLE_FEN]: START_SCORE } : {}));
+    setBestMovesCache(saved?.bestMovesCache ?? {});
+    setGapCache(saved?.gapCache ?? {});
+    setDepthCache(saved ? Object.fromEntries(positions.map(fen => [fen, DEEP_DEPTH])) : {});
+    setEvalQueue(saved ? [] : positions);
+
+    setCurrentMoveIndex(-1);
+    setPositionFen(startFen);
+
+    // Reset narration tracking
+    lastNarratedFenRef.current = null;
+    setShowGameReview(false);
+    setGameReviewText('');
+    setIsGeneratingReview(false);
+    showBoard();
+  };
+
+  // Returns what went wrong, or nothing
+  const handleLoadPgn = async (pgn: string, color?: 'white' | 'black') => {
     try {
-      const cleanPgn = pgnStr.trim();
-      if (!cleanPgn) {
-        setError('Please enter a PGN string.');
-        return;
-      }
-
-      const tempChess = new Chess();
-      tempChess.loadPgn(cleanPgn);
-      
-      const history = tempChess.history({ verbose: true });
-      const replayChess = new Chess();
-      const movesWithFen: MoveItem[] = [];
-
-      for (const m of history) movesWithFen.push(playMove(replayChess, m.san));
-
-      const key = gameKey(SAMPLE_FEN, movesWithFen);
-      const saved = await loadAnalysis(key);
-      if (loadId !== loadIdRef.current) return;
-      unsavedGameRef.current = saved ? '' : key;
-
-      // Interrupt any current evaluation
-      cancelSearch();
-      newGameRef.current = true;
-
-      setMoves(movesWithFen);
-      setLoadedFenStart(SAMPLE_FEN);
-      
-      // Reset caches for the new game but preserve starting position
-      const positions = [SAMPLE_FEN, ...movesWithFen.map(m => m.fen)];
-      setEvalCache(saved?.evalCache ?? { [SAMPLE_FEN]: START_SCORE });
-      setBestMovesCache(saved?.bestMovesCache ?? {});
-      setGapCache(saved?.gapCache ?? {});
-      setDepthCache(saved ? Object.fromEntries(positions.map(fen => [fen, DEEP_DEPTH])) : {});
-      setEvalQueue(saved ? [] : positions);
-
-      setCurrentMoveIndex(-1);
-      setPositionFen(SAMPLE_FEN);
-
-      // Reset narration tracking
-      lastNarratedFenRef.current = null;
-      setShowGameReview(false);
-      setGameReviewText('');
-      setIsGeneratingReview(false);
-    } catch (err: any) {
-      setError('Invalid PGN format. Please verify the move syntax.');
+      await openGame(readPgn(pgn), color);
+      return '';
+    } catch (err) {
+      if (err instanceof PgnError) return err.message;
+      console.error('Could not open the game:', err);
+      return 'Something went wrong. Try again.';
     }
   };
 
-  // Load FEN
-  const handleLoadFen = (fenStr: string) => {
-    loadIdRef.current++;
-    setError('');
-    setIsPlaying(false);
+  // Open the game in the page's address
+  useEffect(() => {
+    if (!isSharedGame) return;
     try {
-      const cleanFen = fenStr.trim();
-      if (!cleanFen) {
-        setError('Please enter a FEN string.');
-        return;
-      }
-
-      const tempChess = new Chess();
-      tempChess.load(cleanFen); // Throws if invalid
-
-      // Interrupt any current evaluation
-      cancelSearch();
-      newGameRef.current = true;
-
-      setMoves([]);
-      setLoadedFenStart(cleanFen);
-      setEvalCache({});
-      setBestMovesCache({});
-      setDepthCache({});
-      setGapCache({});
-      setEvalQueue([cleanFen]);
-      
-      setCurrentMoveIndex(-1);
-      setPositionFen(cleanFen);
-
-      // Reset narration tracking
-      lastNarratedFenRef.current = null;
-      setShowGameReview(false);
-      setGameReviewText('');
-      setIsGeneratingReview(false);
-    } catch (err: any) {
-      setError('Invalid FEN format. Verify the configuration values and piece placement.');
+      openGame(unpackGame(window.location.search));
+    } catch {
+      setHasStarted(false);
+      setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
     }
+  }, []);
+
+  // Set up a position that readInput has checked
+  const handleLoadFen = (fen: string) => {
+    loadIdRef.current++;
+    setIsPlaying(false);
+
+    // Interrupt any current evaluation
+    cancelSearch();
+    newGameRef.current = true;
+
+    setMoves([]);
+    setLoadedGame(null);
+    setLoadedFenStart(fen);
+    setEvalCache({});
+    setBestMovesCache({});
+    setDepthCache({});
+    setGapCache({});
+    setEvalQueue([fen]);
+
+    setCurrentMoveIndex(-1);
+    setPositionFen(fen);
+
+    // Reset narration tracking
+    lastNarratedFenRef.current = null;
+    setShowGameReview(false);
+    setGameReviewText('');
+    setIsGeneratingReview(false);
+    showBoard();
   };
 
   const handleStartPlayGame = () => {
     loadIdRef.current++;
-    setError('');
     setIsPlaying(false);
     
     let chosenColor: 'white' | 'black' = 'white';
@@ -904,6 +916,7 @@ export default function ChessInterface() {
     setBoardOrientation(chosenColor);
     
     setMoves([]);
+    setLoadedGame(null);
     const startFen = loadedFenStart || SAMPLE_FEN;
     setLoadedFenStart(startFen);
     
@@ -1301,14 +1314,17 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   };
 
   // Helper to copy FEN or PGN to clipboard
-  const handleCopyText = (type: 'fen' | 'pgn') => {
-    const textToCopy = type === 'fen' ? positionFen : (
-      getMovesText()
-    );
+  const handleCopyText = (type: 'fen' | 'pgn' | 'link') => {
+    // If moves were tried out since, the result no longer belongs to the game on the board
+    const details = loadedGame && (moves === loadedGame.moves ? loadedGame.details : { ...loadedGame.details, result: undefined });
+    const textToCopy = type === 'fen' ? positionFen
+      : type === 'pgn' ? getMovesText()
+      : shareLink(window.location.origin, loadedFenStart, moves, details);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(textToCopy);
-      setCopiedText(type);
-      setTimeout(() => setCopiedText(null), 2000);
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        setCopiedText(type);
+        setTimeout(() => setCopiedText(null), 2000);
+      }, () => window.prompt('Copy this:', textToCopy)); // the browser wouldn't let us copy
     }
   };
 
@@ -1777,8 +1793,31 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     );
   };
 
+  // Name, rating, score and clock for one side. The score only shows while the moves are still the ones that were played.
+  const renderPlayer = (color: 'white' | 'black') => {
+    if (!loadedGame) return null;
+    const { details, moves: playedMoves } = loadedGame;
+    const [whiteScore, blackScore] = details.result?.replaceAll('1/2', '½').split('-') ?? [];
+
+    let last = currentMoveIndex;
+    while (last >= 0 && isWhiteMove(last) !== (color === 'white')) last--;
+    return (
+      <PlayerBar
+        color={color}
+        player={details[color]}
+        score={moves === playedMoves ? (color === 'white' ? whiteScore : blackScore) : undefined}
+        clock={last >= 0 ? moves[last].clock : details.startClock}
+      />
+    );
+  };
+
   // Until there is a game, the page is only a board, a sentence and a button. Moving a piece counts as starting too.
   const isStartScreen = !hasStarted && moves.length === 0;
+
+  // Once their games are on screen, the next visit counts new ones from here
+  const markGamesSeen = () => {
+    if (player && playerGames.length > 0) savePlayer(player.site, player.name, playerGames);
+  };
 
   const startPlaying = () => {
     setHasStarted(true);
@@ -1845,8 +1884,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       }`}>
         
         {/* LEFT COLUMN: Chessboard, Navigation, Evaluation Bar and Evaluation Line Chart */}
-        <div className="lg:col-span-7 flex flex-col items-center w-full min-w-0">
+        <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
+          {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
+
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
           <div className="flex max-sm:flex-col sm:gap-4 items-stretch w-full max-w-[500px] h-auto max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
             
@@ -1933,6 +1974,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           </div>
 
+          {renderPlayer(boardOrientation)}
  
         {!isStartScreen && <>
         {/* Move Step Controls: on phones they come last in this column, so they stick to the bottom of the screen until you scroll past it */}
@@ -2060,14 +2102,34 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       {isStartScreen ? (
         <div className="lg:col-span-5 flex flex-col items-center lg:items-start gap-4 sm:gap-6 text-center lg:text-left">
           <h1 className="text-2xl sm:text-3xl xl:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{HEADLINE}</h1>
+          {linkError && <p role="alert" className="text-base text-brand-danger max-w-sm">{linkError}</p>}
+          {player && (
+            <WelcomeBack
+              player={player}
+              onGames={setPlayerGames}
+              onOpen={(game) => {
+                markGamesSeen();
+                setHasStarted(true);
+                handleLoadPgn(game.pgn, game.userColor);
+              }}
+              onForget={() => {
+                forgetPlayer();
+                setPlayer(null);
+                setPlayerGames([]);
+              }}
+            />
+          )}
           <button
             onClick={() => {
+              markGamesSeen();
               flushSync(() => setHasStarted(true)); // the box has to exist before it can take the cursor
               document.getElementById('chess-input')?.focus();
             }}
-            className="px-8 py-3 rounded-pill text-base font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            className={`px-8 py-3 rounded-pill text-base font-semibold transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
+              player ? 'border border-brand-hairline-strong text-brand-ink' : 'bg-brand-primary text-brand-on-primary'
+            }`}
           >
-            Analyze a game
+            {player ? 'Analyze another game' : 'Analyze a game'}
           </button>
           <button
             onClick={startPlaying}
@@ -2243,99 +2305,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </div>
           ) : (
             <>
-              {/* Tabs for PGN/FEN */}
-              <div className="flex gap-2 border-b border-brand-hairline pb-4 mb-4 select-none">
-                <button
-                  onClick={() => {
-                    setActiveTab('pgn');
-                    setInputText('');
-                    setError('');
-                  }}
-                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'pgn'
-                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
-                      : 'text-brand-body hover:bg-brand-canvas-soft2'
-                  }`}
-                >
-                  PGN Game
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab('fen');
-                    setInputText('');
-                    setError('');
-                  }}
-                  className={`px-4 py-1.5 rounded-pill text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden ${
-                    activeTab === 'fen'
-                      ? 'bg-brand-primary text-brand-on-primary shadow-xs'
-                      : 'text-brand-body hover:bg-brand-canvas-soft2'
-                  }`}
-                >
-                  FEN Position
-                </button>
-              </div>
-     
-              {/* Form Area */}
-              <div className="flex flex-col gap-3">
-                <label htmlFor="chess-input" className="text-xs font-mono text-brand-body select-none">
-                  Enter {activeTab === 'pgn' ? 'PGN string' : 'FEN string'}…
-                </label>
-                <textarea
-                  id="chess-input"
-                  rows={4}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder={
-                    activeTab === 'pgn'
-                      ? '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6…'
-                      : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1…'
-                  }
-                  className="w-full bg-brand-canvas border border-brand-hairline rounded-sm p-3 font-mono text-sm text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden transition-all placeholder:text-brand-mute/60"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-     
-                {/* Inline Error Alert */}
-                {error && (
-                  <div 
-                    aria-live="polite" 
-                    className="flex items-start gap-2 text-xs text-brand-danger bg-brand-danger/5 border border-brand-danger/20 rounded-sm p-3 font-mono animate-fadeIn"
-                  >
-                    <svg aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                    <span>{error}</span>
-                  </div>
-                )}
-     
-                {/* Buttons Row */}
-                <div className="flex flex-wrap gap-2 items-center mt-2">
-                  <button
-                    onClick={() => {
-                      if (activeTab === 'pgn') handleLoadPgn(inputText);
-                      else handleLoadFen(inputText);
-                    }}
-                    className="px-6 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
-                  >
-                    Load {activeTab === 'pgn' ? 'PGN' : 'FEN'}
-                  </button>
-     
-                  <button
-                    onClick={() => {
-                      if (activeTab === 'pgn') {
-                        setInputText(SAMPLE_PGN);
-                        handleLoadPgn(SAMPLE_PGN);
-                      } else {
-                        setInputText(SAMPLE_FEN);
-                        handleLoadFen(SAMPLE_FEN);
-                      }
-                    }}
-                    className="px-4 py-2 rounded-pill text-sm font-semibold bg-brand-canvas text-brand-ink border border-brand-hairline hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 focus-visible:outline-hidden cursor-pointer"
-                  >
-                    Load Sample
-                  </button>
-                </div>
-              </div>
+              <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openGame} />
             </>
           )}
         </div>
@@ -2405,6 +2376,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               {/* Copy Buttons */}
               {moves.length > 0 && (
                 <div className="flex gap-2 mt-4 pt-4 border-t border-brand-hairline justify-end">
+                  <button
+                    onClick={() => handleCopyText('link')}
+                    className="px-3 py-1.5 rounded-sm text-xs font-mono font-bold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity cursor-pointer shadow-lvl1"
+                  >
+                    {copiedText === 'link' ? 'Copied link!' : 'Copy link'}
+                  </button>
                   <button
                     onClick={() => handleCopyText('pgn')}
                     className="px-3 py-1.5 rounded-sm text-xs font-mono border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-ink transition-colors flex items-center gap-1.5 cursor-pointer shadow-lvl1 hover:shadow-lvl2"
