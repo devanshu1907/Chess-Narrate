@@ -1,0 +1,2 @@
+The recordings in this folder were made with Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M),
+an open-source voice under the Apache License 2.0, by scripts/record-narrator.mjs.

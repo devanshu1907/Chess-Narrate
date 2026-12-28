@@ -55,9 +55,13 @@ export async function sayLine(who: Speaker, text: string): Promise<boolean> {
     new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), TOO_SLOW); }),
   ]);
   clearTimeout(timer);
-  const context = audioContext();
-  if (!audio || before !== hushes || context?.state !== 'running') return false;
+  return !!audio && before === hushes && playLine(audio);
+}
 
+// Plays it in place of any other line. True once it has been heard to its end.
+export function playLine(audio: AudioBuffer): Promise<boolean> {
+  const context = audioContext();
+  if (context?.state !== 'running') return Promise.resolve(false);
   return new Promise((resolve) => {
     const source = context.createBufferSource();
     source.buffer = audio;
