@@ -1,12 +1,14 @@
 // What the card at the end of a broadcast says
 import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
-import { LESSONS } from '../data/lines';
+import type { LESSONS } from '../data/lines';
 import type { Beat, BeatGame } from './beats';
 import { findLoose } from './commentary';
 import { moveFacts } from './facts';
 import { isEngineChoice } from './yourMove';
 import { isWhiteToMove, winChance } from './grade';
 import type { GameDetails } from './pgn';
+import { CLASSIC, type Style } from './style';
+import { fill } from './words';
 
 export interface Star {
   color: Color;
@@ -58,14 +60,14 @@ export function starPiece(game: BeatGame): Star {
   return everyone.reduce((best, piece) => (worth(piece) > worth(best) ? piece : best));
 }
 
-function headline(game: BeatGame, details: GameDetails | null): string | null {
+function headline(game: BeatGame, details: GameDetails | null, { result, words }: Style): string | null {
   const last = game.moves.at(-1)!;
-  const white = details?.white.name ?? 'White';
-  const black = details?.black.name ?? 'Black';
-  if (last.san.endsWith('#')) return `${isWhiteToMove(last.fen) ? black : white} wins by checkmate`;
-  if (details?.result === '1-0') return `${white} wins`;
-  if (details?.result === '0-1') return `${black} wins`;
-  if (details?.result === '1/2-1/2' || new Chess(last.fen).isDraw()) return 'A draw';
+  const white = details?.white.name ?? words.white;
+  const black = details?.black.name ?? words.black;
+  if (last.san.endsWith('#')) return fill(result.checkmate, { name: isWhiteToMove(last.fen) ? black : white });
+  if (details?.result === '1-0') return fill(result.win, { name: white });
+  if (details?.result === '0-1') return fill(result.win, { name: black });
+  if (details?.result === '1/2-1/2' || new Chess(last.fen).isDraw()) return result.draw;
   return null;
 }
 
@@ -92,7 +94,7 @@ function lessonFrom(game: BeatGame, turning: Beat | undefined): keyof typeof LES
   return 'general';
 }
 
-export function endCard(game: BeatGame, beats: Beat[], details: GameDetails | null): EndCardFacts {
+export function endCard(game: BeatGame, beats: Beat[], details: GameDetails | null, style: Style = CLASSIC): EndCardFacts {
   const turning = beats.find(({ reasons }) => reasons.includes('turning_point'));
   let turningPoint: EndCardFacts['turningPoint'] = null;
   if (turning) {
@@ -110,7 +112,7 @@ export function endCard(game: BeatGame, beats: Beat[], details: GameDetails | nu
       after: chance(fen),
     };
   }
-  return { headline: headline(game, details), turningPoint, star: starPiece(game), lesson: LESSONS[lessonFrom(game, turning)] };
+  return { headline: headline(game, details, style), turningPoint, star: starPiece(game), lesson: style.lessons[lessonFrom(game, turning)] };
 }
 
 // "12. Nf3" for White, "12... Nf6" for Black

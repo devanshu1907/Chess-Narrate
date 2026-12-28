@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import type { BeatGame } from '../lib/beats';
 import { canRecord } from '../lib/clipVideo';
-import { forgetLines, hushLines, prepareLine, sayLine } from '../lib/cloudVoices';
+import { forgetLines, hushLines, prepareLine, sayLine, setVoiceStyle } from '../lib/cloudVoices';
 import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
@@ -13,6 +13,7 @@ import { targetsFrom } from '../lib/moves';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { polishLines } from '../lib/polishLines';
 import { playSound, soundFor } from '../lib/sounds';
+import { CLASSIC, type Style } from '../lib/style';
 import { startPulse, tensions, type Pulse } from '../lib/tension';
 import { buildTimeline, talkTime } from '../lib/timeline';
 import { hush as hushBrowser, loadVoices, speak, unlockVoices, type Speaker } from '../lib/voices';
@@ -25,6 +26,7 @@ interface Props {
   game: BeatGame; // with every score already in it
   details: GameDetails | null;
   side: Side | null; // whose fans the commentators are
+  style: Style; // how they tell it
   orientation: Side;
   look: ReturnType<typeof useLook>;
   onClose: () => void;
@@ -68,11 +70,11 @@ function useSwitch(key: string) {
 
 // Replays a finished game like a live event: two commentators, a pulse that follows the tension,
 // and a stop or two where the viewer plays the move.
-export default function Broadcast({ game, details, side, orientation, look, onClose }: Props) {
+export default function Broadcast({ game, details, side, style, orientation, look, onClose }: Props) {
   const show = useMemo(() => {
-    const commentary = commentate(game, side);
+    const commentary = commentate(game, side, style);
     return { commentary, steps: buildTimeline(game, commentary), stops: findStops(commentary, game), tension: tensions(game) };
-  }, [game, side]);
+  }, [game, side, style]);
 
   const [script, setScript] = useState(show.commentary); // the written words, until fresher ones arrive
   const [index, setIndex] = useState(-1); // the last move played
@@ -97,6 +99,9 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   const tensionRef = useRef(0);
   const judgeRef = useRef<Judge | null>(null);
 
+  const isEnglish = style.language === 'en'; // the better voices speak nothing else
+  const ask = (i: number) => askLine(game, i, style);
+
   const fenAt = (i: number) => (i < 0 ? game.startFen : game.moves[i].fen);
 
   const setTension = (tension: number) => {
@@ -110,6 +115,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   };
 
   const polish = async () => {
+    if (style !== CLASSIC) return; // the check on fresher words only knows the classic ones
     const polished = await polishLines(show.commentary);
     scriptRef.current = show.commentary.map((written, i) => (usedRef.current.has(written.index) ? written : polished[i]));
     setScript(scriptRef.current);
@@ -118,13 +124,13 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   // Says it aloud, or leaves it on screen for as long as it takes to read
   const talk = async (who: Speaker, text: string, run: number) => {
     setSaid((now) => (who === 'caller' ? { caller: text, analyst: '' } : { ...now, analyst: text }));
-    if (voicesOn.latest.current && (await sayLine(who, text))) {
+    if (isEnglish && voicesOn.latest.current && (await sayLine(who, text))) {
       if (run === runRef.current) setHasVoices(true);
       return;
     }
     if (run !== runRef.current) return;
     if (voicesOn.latest.current) {
-      const voices = await loadVoices();
+      const voices = await loadVoices(style.language);
       if (run !== runRef.current) return;
       setHasVoices(!!voices);
       if (voices && (await speak(text, voices[who]))) return;
@@ -136,10 +142,10 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   // The better voices take a moment to make, so ask for the next two big moments while the moves before them are played
   const prepareFrom = async (from: number, run: number) => {
     await polishedRef.current;
-    if (run !== runRef.current || !voicesOn.latest.current) return;
+    if (run !== runRef.current || !voicesOn.latest.current || !isEnglish) return;
     for (const { index: i } of show.commentary.filter((moment) => moment.index >= from).slice(0, 2)) {
       const moment = wordsFor(i);
-      if (show.stops.includes(i) && !answeredRef.current.has(i)) prepareLine('caller', askLine(game, i));
+      if (show.stops.includes(i) && !answeredRef.current.has(i)) prepareLine('caller', ask(i));
       prepareLine('caller', moment.caller);
       prepareLine('analyst', moment.analyst);
     }
@@ -167,7 +173,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
       if (show.stops.includes(i) && !answeredRef.current.has(i)) {
         setPhase('yourMove');
         judgeRef.current ??= createJudge(); // it can load while they think
-        await talk('caller', askLine(game, i), run);
+        await talk('caller', ask(i), run);
         return;
       }
 
@@ -222,7 +228,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
     runRef.current++;
     hush();
     setAttempt(null);
-    setSaid({ caller: askLine(game, nextRef.current), analyst: '' });
+    setSaid({ caller: ask(nextRef.current), analyst: '' });
     setPhase('yourMove');
   };
 
@@ -262,7 +268,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
       const judged = judgeAttempt(game, at, mine, score);
       const right = isRight(judged.verdict);
       if (!right) setPhase('missed');
-      await talk('analyst', verdictLine(game, at, mine, judged), run);
+      await talk('analyst', verdictLine(game, at, mine, judged, style), run);
       if (run === runRef.current && right) carryOn(judged.verdict === 'asPlayed');
     } catch (error) {
       if (run !== runRef.current) return;
@@ -280,6 +286,7 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
   useEffect(() => {
     const dialog = dialogRef.current!;
     dialog.showModal();
+    setVoiceStyle(style.id);
     pulseRef.current = startPulse();
     polishedRef.current = Promise.race([latestPolish.current(), wait(POLISH_TIME)]);
     latestPlay.current(0);
@@ -357,13 +364,14 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
         </div>
 
         {phase === 'done' && isMakingClip ? (
-          <ClipMaker game={game} commentary={script} details={details} orientation={orientation} look={look} onBack={() => setIsMakingClip(false)} />
+          <ClipMaker game={game} commentary={script} details={details} orientation={orientation} style={style} look={look} onBack={() => setIsMakingClip(false)} />
         ) : phase === 'done' ? (
           <EndCard
             game={game}
             beats={show.commentary}
             details={details}
             side={side}
+            style={style}
             pieces={look.pieceSet}
             onReplay={restart}
             onClip={canRecord() ? () => setIsMakingClip(true) : undefined}
@@ -414,10 +422,12 @@ export default function Broadcast({ game, details, side, orientation, look, onCl
                 <span className="shrink-0 font-mono">
                   {attempt ? `Your move: ${attempt.san}` : index < 0 ? 'The game begins' : moveLabel(fenAt(index - 1), game.moves[index].san)}
                 </span>
-                {side && <span className="truncate">Cheering for {sideName(side, details)}</span>}
+                {style !== CLASSIC ? <span className="truncate">{style.name}</span>
+                  : side && <span className="truncate">Cheering for {sideName(side, details)}</span>}
               </p>
-              {said.caller && <p><b className="text-brand-accent">Caller</b> {said.caller}</p>}
-              {said.analyst && <p><b className="text-emerald-600">Analyst</b> {said.analyst}</p>}
+              {said.caller && <p><b className="text-brand-accent">Caller</b> <span lang={style.language}>{said.caller}</span></p>}
+              {said.analyst && <p><b className="text-emerald-600">Analyst</b> <span lang={style.language}>{said.analyst}</span></p>}
+              {!hasVoices && !isEnglish && <p className="text-sm text-brand-body">Your browser has no voice for this language, so read along.</p>}
               {phase === 'judging' && !said.analyst && <p className="text-brand-body">The engine is looking at your move…</p>}
             </div>
 

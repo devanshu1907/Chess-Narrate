@@ -4,12 +4,14 @@ import type { Beat, BeatGame } from '../lib/beats';
 import { endCard } from '../lib/endCard';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { shareLink } from '../lib/share';
+import { CLASSIC, type Style } from '../lib/style';
 
 interface Props {
   game: BeatGame;
   beats: Beat[];
   details: GameDetails | null;
   side: Side | null; // the one this broadcast cheered for
+  style: Style;
   pieces: PieceRenderObject;
   onReplay: () => void;
   onClip?: () => void; // left out if this browser can't record
@@ -19,14 +21,14 @@ const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: '
 const count = (amount: number, thing: string) => `${amount} ${thing}${amount === 1 ? '' : 's'}`;
 
 // The turning point, the star piece, one lesson and a link to each side's story
-export default function EndCard({ game, beats, details, side, pieces, onReplay, onClip }: Props) {
-  const { headline, turningPoint, star, lesson } = useMemo(() => endCard(game, beats, details), [game, beats, details]);
+export default function EndCard({ game, beats, details, side, style, pieces, onReplay, onClip }: Props) {
+  const { headline, turningPoint, star, lesson } = useMemo(() => endCard(game, beats, details, style), [game, beats, details, style]);
   const [copied, setCopied] = useState<Side | null>(null);
 
   const turningIndex = beats.find(({ reasons }) => reasons.includes('turning_point'))?.index;
 
   const copyLink = async (theirSide: Side) => {
-    const link = shareLink(window.location.origin, game, details, theirSide, turningIndex);
+    const link = shareLink(window.location.origin, game, details, theirSide, turningIndex, style.id);
     try {
       await navigator.clipboard.writeText(link);
       setCopied(theirSide);
@@ -42,7 +44,7 @@ export default function EndCard({ game, beats, details, side, pieces, onReplay, 
 
   return (
     <section aria-label="End of the broadcast" className="max-sm:mx-3 p-5 sm:p-6 flex flex-col gap-5 rounded-md bg-brand-canvas border border-brand-hairline shadow-lvl3 animate-fadeIn">
-      <h3 className="text-2xl font-semibold tracking-tight text-balance">{headline ?? "That's the game"}</h3>
+      <h3 lang={headline ? style.language : undefined} className="text-2xl font-semibold tracking-tight text-balance">{headline ?? "That's the game"}</h3>
 
       <div>
         <h4 className={heading}>Turning point</h4>
@@ -71,11 +73,11 @@ export default function EndCard({ game, beats, details, side, pieces, onReplay, 
 
       <div>
         <h4 className={heading}>One lesson</h4>
-        <p>{lesson}</p>
+        <p lang={style.language}>{lesson}</p>
       </div>
 
       <div>
-        <h4 className={heading}>Same game, two stories. Copy a link:</h4>
+        <h4 className={heading}>{style === CLASSIC ? 'Same game, two stories. Copy a link:' : `Copy a link, told the same way (${style.name}):`}</h4>
         <div className="mt-2 grid grid-cols-2 gap-2">
           {(['white', 'black'] as const).map((option) => (
             // The side they just watched is the one they need least

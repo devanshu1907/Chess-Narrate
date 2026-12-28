@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { playMove, type MoveItem } from './moves';
 import type { GameDetails, PgnGame, Side } from './pgn';
 import { MAX_NAME, packBoard, SIDES, type Played } from './preview';
+import { CLASSIC_ID } from './styleId';
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const RESULTS = { '1-0': '1', '0-1': '0', '1/2-1/2': 'h' } as const;
@@ -10,6 +11,7 @@ const START = new Chess().fen();
 
 export interface SharedGame extends PgnGame {
   side: Side | null; // whose fans the commentators are
+  style: string | null; // how they tell it. Not checked: it can be one we no longer have.
 }
 
 // The legal moves in an order that depends only on the position. Links already sent rely on it, so never change it.
@@ -43,7 +45,7 @@ function unpackMoves(startFen: string, packed: string): MoveItem[] {
 }
 
 // The part of the address after "?". Clock times are left out, because they would make it several times longer.
-export function packGame(startFen: string, moves: { san: string }[], details?: GameDetails | null, side?: Side | null): string {
+export function packGame(startFen: string, moves: { san: string }[], details?: GameDetails | null, side?: Side | null, style?: string): string {
   const query = new URLSearchParams({ m: packMoves(startFen, moves) });
   if (startFen !== START) query.set('f', startFen.replaceAll(' ', '_'));
   if (details) {
@@ -54,6 +56,7 @@ export function packGame(startFen: string, moves: { san: string }[], details?: G
     if (details.result) query.set('r', RESULTS[details.result]);
   }
   if (side) query.set('s', SIDES[side]);
+  if (style && style !== CLASSIC_ID) query.set('v', style);
   return query.toString();
 }
 
@@ -67,11 +70,13 @@ export function unpackGame(search: string): SharedGame {
   const white = query.get('w')?.slice(0, MAX_NAME);
   const black = query.get('b')?.slice(0, MAX_NAME);
   const side = (Object.keys(SIDES) as Side[]).find((name) => SIDES[name] === query.get('s')) ?? null;
-  if (!white || !black) return { startFen, moves, details: null, side };
+  const style = query.get('v');
+  if (!white || !black) return { startFen, moves, details: null, side, style };
   return {
     startFen,
     moves,
     side,
+    style,
     details: {
       white: { name: white, rating: rating('wr') },
       black: { name: black, rating: rating('br') },
@@ -87,6 +92,7 @@ export function shareLink(
   details: GameDetails | null,
   side: Side | null,
   turningPoint?: number,
+  style?: string,
 ): string {
-  return `${origin}/g/?${packGame(startFen, moves, details, side)}&p=${packBoard(startFen, moves, turningPoint)}`;
+  return `${origin}/g/?${packGame(startFen, moves, details, side, style)}&p=${packBoard(startFen, moves, turningPoint)}`;
 }

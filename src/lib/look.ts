@@ -40,7 +40,7 @@ export function savedChoice<T extends string>(key: string, options: Record<T, un
   }
 }
 
-function save(key: string, value: string) {
+export function saveChoice(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -56,8 +56,8 @@ export function useLook() {
   return {
     board,
     pieces,
-    chooseBoard: (name: BoardName) => { setBoard(name); save(BOARD_KEY, name); },
-    choosePieces: (name: PiecesName) => { setPieces(name); save(PIECES_KEY, name); },
+    chooseBoard: (name: BoardName) => { setBoard(name); saveChoice(BOARD_KEY, name); },
+    choosePieces: (name: PiecesName) => { setPieces(name); saveChoice(PIECES_KEY, name); },
     arrow,
     pieceSet: PIECES[pieces].set,
     // Options for react-chessboard. The coordinates take the other square's colour, so they show on every board.

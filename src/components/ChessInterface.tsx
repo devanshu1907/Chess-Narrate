@@ -12,7 +12,6 @@ import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
-import { shareLink, unpackGame } from '../lib/share';
 import type { ImportedGame } from '../lib/import';
 import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
 import WelcomeBack from './WelcomeBack';
@@ -21,7 +20,7 @@ import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
 import LookPicker from './LookPicker';
 import Showcase from './Showcase';
-import { useLook } from '../lib/look';
+import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
 import { DEEP_DEPTH, nextSearch, uncompared, unrefined } from '../lib/passes';
@@ -33,11 +32,25 @@ import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality 
 import { commentOn } from '../lib/narrator';
 import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
+import type { Style } from '../lib/style';
+import { CLASSIC_ID, type StyleInfo } from '../lib/styleId';
+import { shareLink, unpackGame, type SharedGame } from '../lib/share';
 
 // Downloads after the page, so it doesn't hold up the board
 const loadBroadcast = () => import('./Broadcast');
 const Broadcast = lazy(loadBroadcast);
 const Radio = lazy(() => import('./Radio'));
+const loadStyle = async (id: string) => (await import('../lib/style')).loadStyle(id);
+
+const STYLE_KEY = 'chess-style';
+
+// What a broadcast or a radio show needs to start
+interface Show {
+  game: BeatGame;
+  details: GameDetails | null;
+  side: Side | null;
+  style: Style;
+}
 
 // Sample PGN game (Fried Liver Attack)
 const SAMPLE_PGN = `[Event "Casual Game"]
@@ -56,10 +69,11 @@ const START_SCORE = 35; // shown for the starting position until the engine has 
 export const HEADLINE = 'Paste your chess game and get a comment on every move.';
 
 interface Props {
+  styles: StyleInfo[]; // the ways to tell a game, for the menu
   isSharedGame?: boolean; // the page's address holds the game to open
 }
 
-export default function ChessInterface({ isSharedGame = false }: Props) {
+export default function ChessInterface({ styles, isSharedGame = false }: Props) {
   const look = useLook();
   const [hasStarted, setHasStarted] = useState(isSharedGame);
   const [linkError, setLinkError] = useState('');
@@ -115,9 +129,13 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   const [isGeneratingReview, setIsGeneratingReview] = useState(false);
 
   // The game being broadcast, as it was when it started
-  const [broadcast, setBroadcast] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
-  const [radio, setRadio] = useState<{ game: BeatGame; details: GameDetails | null; side: Side | null } | null>(null);
+  const [broadcast, setBroadcast] = useState<Show | null>(null);
+  const [radio, setRadio] = useState<Show | null>(null);
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
+  const [styleId, setStyleId] = useState(() =>
+    savedChoice<string>(STYLE_KEY, Object.fromEntries(styles.map((style) => [style.id, style])), CLASSIC_ID));
+  const [styleError, setStyleError] = useState('');
+  const showRef = useRef(0); // goes up with each show that is asked for, so a slow one can't replace it
 
   // Refs
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -871,6 +889,12 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
     showBoard();
   };
 
+  // A shared game is told the way its sender chose, without changing what the visitor picked for themselves
+  const openShared = (game: SharedGame) => {
+    setStyleId(styles.some(({ id }) => id === game.style) ? game.style! : CLASSIC_ID);
+    return openGame(game, game.side ?? undefined);
+  };
+
   // Returns what went wrong, or nothing
   const handleLoadPgn = async (pgn: string, color?: 'white' | 'black') => {
     try {
@@ -887,8 +911,7 @@ export default function ChessInterface({ isSharedGame = false }: Props) {
   useEffect(() => {
     if (!isSharedGame) return;
     try {
-      const game = unpackGame(window.location.search);
-      openGame(game, game.side ?? undefined);
+      openShared(unpackGame(window.location.search));
     } catch {
       setHasStarted(false);
       setLinkError("This link is broken, so its game can't be opened. Ask for it again, or open a game of your own.");
@@ -1324,12 +1347,29 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // The commentators need every score, and the verdicts must not change halfway through
   const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
 
-  const startBroadcast = (game: BeatGame, details: GameDetails | null, side: Side | null = null) => {
+  const startShow = async (open: (show: Show) => void, show: Omit<Show, 'style'>, style: string) => {
+    const request = ++showRef.current;
     setIsPlaying(false);
     stopGeminiAudio();
     hush();
     unlockVoices(); // it has to happen during this tap
-    setBroadcast({ game, details, side });
+    setStyleError('');
+    try {
+      const loaded = await loadStyle(style);
+      if (request === showRef.current) open({ ...show, style: loaded });
+    } catch (error) {
+      console.error('Could not load the style:', error);
+      if (request === showRef.current) setStyleError("This style couldn't be loaded. Check your connection and try again, or pick another one.");
+    }
+  };
+
+  const currentShow = { game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails, side: fanSide };
+
+  const chooseStyle = (id: string) => {
+    setStyleId(id);
+    saveChoice(STYLE_KEY, id);
+    setStyleError('');
+    loadStyle(id).catch(() => {}); // it tries again when the show starts
   };
 
   // Helper to copy FEN or PGN to clipboard
@@ -1337,7 +1377,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     const textToCopy = type === 'fen' ? positionFen
       : type === 'pgn' ? getMovesText()
       : shareLink(window.location.origin, { startFen: loadedFenStart, moves }, currentDetails, fanSide,
-        canBroadcast ? turningPoint(gradedGame)?.index : undefined);
+        canBroadcast ? turningPoint(gradedGame)?.index : undefined, styleId);
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(textToCopy).then(() => {
         setCopiedText(type);
@@ -1925,7 +1965,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         <div id="board" className="lg:col-span-7 flex flex-col items-center w-full min-w-0 scroll-mt-20">
           
           {isStartScreen ? (
-            <Showcase look={look} orientation={boardOrientation} onPlay={() => startBroadcast(openShowcase(), SHOWCASE_DETAILS)} />
+            <Showcase look={look} orientation={boardOrientation} onPlay={() => startShow(setBroadcast, { game: openShowcase(), details: SHOWCASE_DETAILS, side: null }, CLASSIC_ID)} />
           ) : <>
           {renderPlayer(boardOrientation === 'white' ? 'black' : 'white')}
 
@@ -2132,8 +2172,20 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </div>
 
         {gameMode === 'analysis' && moves.length > 0 && (<>
-          <div role="group" aria-label="Whose side the commentators are on" className="mt-4 w-full max-w-[500px] flex items-center gap-2">
-            <span className="shrink-0 text-sm text-brand-body">Cheer for</span>
+          <div className="mt-4 w-full max-w-[500px] flex items-center gap-2">
+            <label htmlFor="chess-style" className="w-20 shrink-0 text-sm text-brand-body">Style</label>
+            <select
+              id="chess-style"
+              value={styleId}
+              onChange={(event) => chooseStyle(event.target.value)}
+              className="flex-1 min-w-0 min-h-11 px-3 rounded-sm text-sm border border-brand-hairline bg-brand-canvas text-brand-ink focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              {styles.map(({ id, name, language }) => <option key={id} value={id} lang={language}>{name}</option>)}
+            </select>
+          </div>
+          {/* The other styles are told from the middle */}
+          {styleId === CLASSIC_ID && <div role="group" aria-label="Whose side the commentators are on" className="mt-2 w-full max-w-[500px] flex items-center gap-2">
+            <span className="w-20 shrink-0 text-sm text-brand-body">Cheer for</span>
             {(['white', null, 'black'] as const).map((option) => (
               <button
                 key={option ?? 'neither'}
@@ -2149,9 +2201,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                 {option ? sideName(option, currentDetails) : 'Neither'}
               </button>
             ))}
-          </div>
+          </div>}
+          {styleError && <p role="alert" className="mt-2 w-full max-w-[500px] text-sm text-brand-danger">{styleError}</p>}
           <button
-            onClick={() => startBroadcast({ ...gradedGame, startClock: loadedGame?.details.startClock }, currentDetails, fanSide)}
+            onClick={() => startShow(setBroadcast, currentShow, styleId)}
             disabled={!canBroadcast}
             className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
           >
@@ -2159,12 +2212,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </button>
           {canBroadcast && (
             <button
-              onClick={() => {
-                setIsPlaying(false);
-                stopGeminiAudio();
-                hush();
-                setRadio({ game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails, side: fanSide });
-              }}
+              onClick={() => startShow(setRadio, currentShow, styleId)}
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
             >
               Listen on the radio
@@ -2387,7 +2435,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           ) : (
             <>
               <h2 className="text-base font-semibold text-brand-ink mb-3 pr-10">Open a game</h2>
-              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={(game) => openGame(game, game.side ?? undefined)} />
+              <GameImport inputId="chess-input" samplePgn={SAMPLE_PGN} initialGames={playerGames} onPgn={handleLoadPgn} onFen={handleLoadFen} onShared={openShared} />
             </>
           )}
         </div>

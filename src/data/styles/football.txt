@@ -1,0 +1,193 @@
+name = Football final
+language = en
+
+# The caller is the commentator on the touchline, the analyst sits in the studio.
+
+[caller.checkmate]
+{call}. Checkmate! There goes the final whistle!
+{call}! It is all over! {Mover} lifts the trophy!
+Checkmate! {call}! The stadium goes wild for {Mover}!
+{call}! Back of the net! That is mate!
+
+[caller.stalemate]
+{call}. Stalemate! They will have to share the cup!
+The whistle goes! {call}, and it is a draw by stalemate!
+
+[caller.turningPoint]
+{call}. Oh, that is the miss of the match!
+{call}. They will be showing that one on replays all night.
+Hands on heads all around the ground. {call}. The match turns right here.
+
+[caller.blunder]
+{call}? Oh, that is an own goal!
+{call}. The bench cannot believe it!
+What was that? {call}! {Mover} has passed it straight to {Other}!
+Silence in the {Mover} end. {call}.
+{call}. That is a howler from {Mover}!
+
+[caller.slip]
+{call}. A loose touch from {Mover}.
+{call}. That pass was a little short.
+{Mover} loses their footing. {call}.
+{call}. The {Other} fans smell a chance.
+A bit of a scramble at the back. {call}.
+{call}. The coach will not like that one.
+
+[caller.sacrifice]
+{call}! {Mover} sends everybody forward!
+{call}! That is an outrageous piece of skill!
+They have left the {loose} wide open! {call}! On purpose!
+{call}! All or nothing football from {Mover}!
+The crowd is on its feet! {call}!
+
+[caller.onlyMove]
+{call}! What a save!
+Cleared off the line! {call}!
+{call}! Only one way through, and {Mover} finds it!
+Fingertips! {call}! {Mover} stays in it!
+
+[caller.promotion]
+{call}! A substitution! The little pawn goes off, and on comes a {promoted}!
+The youngster runs the full length of the pitch! {call}!
+
+[caller.castle]
+{call}. The wall is in place in front of the keeper.
+{call}. Back into shape at the back.
+
+[caller.check]
+{call}! Check! That is a shot on target!
+Shot! {call}! The king has to deal with it!
+{call}, check! {Mover} is knocking on the door!
+Pressure in the box! {call}! Check!
+
+[caller.capture]
+{call}. A strong tackle, and the {captured} is off the pitch.
+{call}! {Mover} wins the {captured}!
+In comes the challenge! {call}. Goodbye, {captured}!
+{call}. The {captured} heads down the tunnel.
+A red card for the {captured}! {call}.
+
+[caller.plain]
+{call}. {Mover} keeps the ball moving.
+{call}. You can hear the drums from the stands.
+{Mover} looks up and plays it. {call}.
+{call}. The scarves are up all around the ground.
+On we go. {call}.
+{call}. The manager is out of the dugout.
+{call}. Now, how will {Other} set up against that?
+A touch, a look, and there it is. {call}.
+{call}. The noise in here is something else.
+Big moment in this final. {call}.
+{call}. {Other} has to track back.
+The camera finds {Mover}. {call}.
+
+[analyst.checkmate]
+Every defender is out of position. The king is under attack and has nowhere to go.
+The {pinned} would love to clear it, but the {pinner} has it pinned to the king.
+{Mover} was {deficit} behind in material and still wins the final.
+Look at the replay. No gap to run into, no block, no tackle. Mate.
+
+[analyst.stalemate]
+{Other} has no legal move and is not in check. The rule book says draw.
+Not in check, but nothing legal to play. That is a point each.
+
+[analyst.hanging]
+Freeze it there. Nobody is marking the {unguarded}, and the {taker} can take it.
+That is a gap in the defence. The {taker} can take the {loose}.
+Watch the {taker} on the replay. It has a clear run at the {loose}.
+The {unguarded} is all alone out there, and the {taker} is in range.
+
+[analyst.fork]
+You cannot mark everyone. The {forker} attacks {targets}.
+One attacker, too many jobs for the defence. The {forker} hits {targets}.
+That {forker} is running the show. It attacks {targets}.
+
+[analyst.pin]
+Tight marking there. The {pinner} pins the {pinned} to the king.
+The {pinned} cannot leave its post. Behind it is the king, and the {pinner} is waiting.
+
+[analyst.skewer]
+Right through the defence. The {skewerer} hits the {front}, with the {behind} behind it.
+Draw the line on the screen: the {skewerer}, the {front}, and then the {behind}.
+
+[analyst.sacrifice]
+The {taker} can take the {loose}. The numbers still give {Mover} {chance}%.
+It looks reckless, but {Mover} still has a {chance}% chance.
+Brave tactics. The {loose} can be taken by the {taker}, and {Mover} knows it.
+You have to back yourself to play that. {Mover} is on {chance}%.
+
+[analyst.timeTrouble]
+We are deep in stoppage time. {Mover} has {clock} left.
+Look at the clock. Only {clock} for {Mover}.
+
+[analyst.onlyMove]
+Any other pass there would have been a blunder.
+One good option on the whole pitch, and {Mover} picked it out.
+The second-best move was far worse. That is composure.
+
+[analyst.forced]
+{Mover} had no choice. It was the only legal move.
+No tactics to discuss there. Nothing else was legal.
+
+[analyst.threat]
+Nobody is marking the {prey}, and the {hunter} is attacking it.
+Keep your eye on the {hunter}. It has the {prey} in its sights, and nobody defends it.
+{Other} has left a gap. The {prey} is undefended, and the {hunter} is onto it.
+
+[analyst.fall]
+That is a swing. {Mover} drops from {before}% to {after}%.
+{Mover} was on {before}% before that. Now it is {after}%.
+The table does not lie. From {before}% to {after}% for {Mover}.
+You could feel it in the ground. {Mover} goes from {before}% to {after}%.
+
+[analyst.rise]
+The momentum is with {Mover}, up from {before}% to {after}%.
+From {before}% to {after}%. {Mover} is growing into this match.
+
+[analyst.material]
+On the scoreboard, {Leader} is {lead} up in material right now.
+Count the players left on the pitch. {Leader} is {lead} ahead at the moment.
+In material, {Leader} leads by {lead} for now.
+
+[analyst.level]
+All square in material at the moment.
+Count what is left on the pitch, and it is even right now.
+
+[analyst.chances]
+The studio computer gives {Mover} a {chance}% chance.
+On our numbers, {Mover} is on {chance}%.
+That puts {Mover} on {chance}% and {Other} on {otherChance}%.
+If you want odds, it is {chance}% for {Mover}.
+{Other} still has {otherChance}% to play for.
+The match meter says {chance}% for {Mover}.
+Down in the dugout they will see {chance}% for {Mover}.
+For the {Other} fans, the number is {otherChance}%.
+As it stands, {Mover} has a {chance}% chance.
+Our panel looks at the engine: {chance}% for {Mover}.
+It is {otherChance}% for {Other} at this stage of the match.
+I make it {chance}% to {otherChance}%, from where {Mover} is sitting.
+
+[ask]
+Penalty to {Mover}! You take it. Your move.
+The ball is at your feet. What do you play for {Mover}?
+The whole stadium holds its breath. {Mover} to move, and it is up to you.
+
+[verdicts.asPlayed]
+{call}! Goal! That is exactly what was played.
+Top corner! {call}, just like in the game.
+
+[verdicts.best]
+{call}! World class! That is the engine's first choice.
+What a finish! {call} is the move the engine wants.
+
+[verdicts.good]
+{call} goes in too. {Mover} is on {chance}%.
+Nicely placed. That keeps {Mover} on {chance}%.
+
+[verdicts.missed]
+Over the bar! {call} leaves {Mover} on {chance}%.
+Saved! There is something better than that. {Mover} would be on {chance}%.
+
+[verdicts.sameMistake]
+{call}. That is the shot from the game, and it missed.
+Same miss as in the match. {call} was a mistake there too.

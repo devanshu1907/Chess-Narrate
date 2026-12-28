@@ -1,11 +1,13 @@
 // Plans the 20-second clip of a game's key moment: what is on screen at every point in time.
 // Drawing and recording it is in clipVideo.ts, which only works in a browser.
 import type { BeatGame } from './beats';
-import { readAloud, type Commentary } from './commentary';
+import type { Commentary } from './commentary';
 import { endCard } from './endCard';
 import { moveFacts } from './facts';
 import { betterMove, isWhiteToMove } from './grade';
 import { sideName, type GameDetails, type Side } from './pgn';
+import { CLASSIC, type Style } from './style';
+import { fill, readAloud, sideWord } from './words';
 import { findStops } from './yourMove';
 
 export const CLIP_LENGTH = 20_000;
@@ -34,7 +36,7 @@ export interface Clip {
   caller: string;
   analyst: string;
   better: { from: string; to: string } | null; // an arrow, once the analyst speaks
-  ending: string;
+  ending: string[];
 }
 
 // The turning point, if the viewer could have done better there. Otherwise the last good move worth finding.
@@ -46,12 +48,19 @@ function keyMoment(game: BeatGame, commentary: Commentary[]) {
   return { index, canGuess };
 }
 
-export function planClip(game: BeatGame, commentary: Commentary[], details: GameDetails | null, orientation: Side): Clip {
+export function planClip(
+  game: BeatGame,
+  commentary: Commentary[],
+  details: GameDetails | null,
+  orientation: Side,
+  style: Style = CLASSIC,
+): Clip {
+  const { clip, words } = style;
   const { index, canGuess } = keyMoment(game, commentary);
   const fenBefore = index ? game.moves[index - 1].fen : game.startFen;
   const moment = commentary.find((beat) => beat.index === index);
   const lead = Math.min(LEAD_IN, index);
-  const mover = isWhiteToMove(fenBefore) ? 'White' : 'Black';
+  const toMove = fill(clip.toMove, { Side: sideWord(isWhiteToMove(fenBefore) ? 'w' : 'b', words) });
 
   return {
     title: `${sideName('white', details)} v ${sideName('black', details)}`,
@@ -61,12 +70,12 @@ export function planClip(game: BeatGame, commentary: Commentary[], details: Game
       ...Array.from({ length: lead }, (_, i) => ({ at: FIRST_MOVE + i * MOVE_GAP, index: index - lead + i })),
       { at: ANSWER, index },
     ],
-    hook: canGuess ? 'Can you find the right move?' : 'Watch this moment.',
-    question: canGuess ? [`${mover} to move.`, 'What would you play?'] : [`${mover} to move.`],
-    caller: moment?.caller ?? `${readAloud(moveFacts(fenBefore, game.moves[index].san))}.`,
+    hook: canGuess ? clip.find : clip.watch,
+    question: canGuess ? [toMove, clip.question] : [toMove],
+    caller: moment?.caller ?? `${readAloud(moveFacts(fenBefore, game.moves[index].san), words)}.`,
     analyst: moment?.analyst ?? '',
     better: betterMove(index, game),
-    ending: endCard(game, commentary, details).headline ?? 'What happened next?',
+    ending: [endCard(game, commentary, details, style).headline ?? clip.next, clip.replay],
   };
 }
 
@@ -78,7 +87,7 @@ export function captionAt(clip: Clip, time: number): Caption {
   if (time < QUESTION) return { kind: 'hook', lines: [clip.hook] };
   if (time < ANSWER) return { kind: 'question', lines: clip.question };
   if (time < ENDING) return { kind: 'comment', caller: clip.caller, analyst: time < ANALYST ? '' : clip.analyst };
-  return { kind: 'ending', lines: [clip.ending, 'Replay your own game at chessnarrate.com'] };
+  return { kind: 'ending', lines: clip.ending };
 }
 
 export const showsArrow = (time: number) => time >= ANALYST && time < ENDING;

@@ -66,3 +66,10 @@ it('handles positions with more than 62 legal moves', () => {
 it.each(['', '?m=', '?m=z', '?m=E*', '?m=E-', '?m=E&f=nonsense', '?w=Anna'])('refuses the broken link %j', (search) => {
   expect(() => unpackGame(search)).toThrow();
 });
+
+it('remembers the style, but leaves the usual one out', () => {
+  const moves = [{ san: 'e4' }];
+  expect(unpackGame(packGame(START, moves, null, null, 'boxing')).style).toBe('boxing');
+  expect(packGame(START, moves, null, null, 'classic')).not.toContain('v=');
+  expect(unpackGame(packGame(START, moves)).style).toBeNull();
+});

@@ -5,6 +5,7 @@ import { ANALYST, CALLER, LESSONS, YOUR_MOVE } from '../data/lines';
 import { RADIO } from '../data/radioLines';
 import { LONGEST_LINE } from './check';
 import type { Blank } from './commentary';
+import type { Style } from './style';
 
 const SIDE = '(?:White|Black)';
 const PIECE = '(?:pawn|knight|bishop|rook|queen|king)';
@@ -29,12 +30,32 @@ const BLANK: Record<Blank | 'Side' | 'number' | 'square' | 'army', string> = {
   Side: SIDE, number: NUMBER, square: SQUARE, army: `(?:only the king left|${FEW}(?:, ${FEW}){0,3}(?: and ${FEW})?)`,
 };
 
+// {Loose} is {loose} with a capital
+const patternOf = (blank: string) =>
+  BLANK[blank as keyof typeof BLANK]
+    ?? BLANK[(blank[0].toLowerCase() + blank.slice(1)) as keyof typeof BLANK]?.replace(PIECE, '(?:Pawn|Knight|Bishop|Rook|Queen|King)')
+    ?? BLANK[(blank[0].toUpperCase() + blank.slice(1)) as keyof typeof BLANK];
+
 const toPattern = (line: string) =>
-  new RegExp(`^${line.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? BLANK[part as keyof typeof BLANK] : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
+  new RegExp(`^${line.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? patternOf(part) : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
 
 const allLines = (set: object | string): string[] =>
   typeof set === 'string' ? [set] : Object.values(set).flatMap(allLines);
 
+const knows = (patterns: RegExp[], text: string) => text.length <= LONGEST_LINE && patterns.some((pattern) => pattern.test(text));
+
 const PATTERNS = allLines([CALLER, ANALYST, FANS, YOUR_MOVE, RADIO, LESSONS]).map(toPattern);
 
-export const isOurLine = (text: string) => text.length <= LONGEST_LINE && PATTERNS.some((pattern) => pattern.test(text));
+export const isOurLine = (text: string) => knows(PATTERNS, text);
+
+// The same for the lines a style adds. Only for English ones: the blanks above are in English.
+const patternsOf = new WeakMap<Style, RegExp[]>();
+export function isLineOf(style: Style, text: string) {
+  let patterns = patternsOf.get(style);
+  if (!patterns) {
+    const { caller, analyst, ask, verdicts, lessons, radio } = style;
+    patterns = allLines([caller, analyst, ask, verdicts, lessons, radio]).map(toPattern);
+    patternsOf.set(style, patterns);
+  }
+  return knows(patterns, text);
+}
