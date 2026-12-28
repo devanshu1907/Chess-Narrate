@@ -8,7 +8,7 @@ interface Props {
   inputId: string;
   samplePgn: string;
   initialGames: ImportedGame[]; // the saved player's latest games, if they are already here
-  onPgn: (pgn: string, color?: 'white' | 'black') => Promise<string>; // returns what went wrong, or nothing
+  onPgn: (pgn: string, color?: 'white' | 'black', played?: ImportedGame) => Promise<string>; // returns what went wrong, or nothing
   onFen: (fen: string) => void;
   onShared: (game: SharedGame) => void;
 }
@@ -75,11 +75,11 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
   };
 
   // Opens a listed game or the sample. Anything still loading would replace it, so that is dropped.
-  const open = async (pgn: string, color?: 'white' | 'black') => {
+  const open = async (pgn: string, played?: ImportedGame) => {
     const id = ++searchRef.current;
     setIsLoading(false);
     setError('');
-    const wrong = await onPgn(pgn, color);
+    const wrong = await onPgn(pgn, played?.userColor, played);
     if (id === searchRef.current) setError(wrong);
   };
 
@@ -180,7 +180,7 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
                 aria-current={game.id === pickedId ? 'true' : undefined}
                 onClick={() => {
                   setPickedId(game.id);
-                  open(game.pgn, game.userColor);
+                  open(game.pgn, game);
                 }}
                 className={`w-full min-h-11 px-3 py-2 flex items-center gap-3 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
                   game.id === pickedId ? 'bg-brand-accent/10' : 'hover:bg-brand-canvas-soft2'

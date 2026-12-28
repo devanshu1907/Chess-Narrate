@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BeatGame } from '../lib/beats';
 import { setVoiceStyle } from '../lib/cloudVoices';
 import { commentate } from '../lib/commentary';
+import type { Memories } from '../lib/memory';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
 import { radioScript } from '../lib/radio';
 import { makeRadioFile } from '../lib/radioFile';
@@ -14,6 +15,7 @@ interface Props {
   details: GameDetails | null;
   side: Side | null; // whose fans the commentators are
   style: Style; // how they tell it
+  memories: Memories | null; // what they know from earlier games
   onClose: () => void;
 }
 
@@ -22,8 +24,8 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 // The game as a radio show. It is one audio file, so it goes on when the screen is off.
 // Without our better voices there is no file, and the browser reads the script aloud while the page stays open.
-export default function Radio({ game, details, side, style, onClose }: Props) {
-  const script = useMemo(() => radioScript(game, commentate(game, side, style), details, style), [game, side, details, style]);
+export default function Radio({ game, details, side, style, memories, onClose }: Props) {
+  const script = useMemo(() => radioScript(game, commentate(game, side, style, memories), details, style), [game, side, details, style, memories]);
   const isEnglish = style.language === 'en'; // the better voices speak nothing else
   const title = `${sideName('white', details)} v ${sideName('black', details)}`;
 

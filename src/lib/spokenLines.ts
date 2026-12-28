@@ -2,9 +2,10 @@
 // read out something else at our cost.
 import { FANS } from '../data/fanLines';
 import { ANALYST, CALLER, LESSONS, YOUR_MOVE } from '../data/lines';
+import { MEMORY } from '../data/memoryLines';
 import { RADIO } from '../data/radioLines';
 import { LONGEST_LINE } from './check';
-import type { Blank } from './commentary';
+import type { Blank, MemoryBlank } from './commentary';
 import type { Style } from './style';
 
 const SIDE = '(?:White|Black)';
@@ -16,8 +17,8 @@ const POINTS = `${NUMBER} points?`;
 
 const FEW = '(?:a|two|three|four|five|six|seven|eight|nine|ten) (?:pawn|knight|bishop|rook|queen)s?';
 
-// The last row is only for the radio
-const BLANK: Record<Blank | 'Side' | 'number' | 'square' | 'army', string> = {
+// The last row is only for the radio, and the one before it for the player's earlier games
+const BLANK: Record<Blank | MemoryBlank | 'Hung' | 'Side' | 'number' | 'square' | 'army', string> = {
   call: `(?:${SIDE} castles (?:kingside|queenside)|(?:Pawn|Knight|Bishop|Rook|Queen|King) (?:to|takes) ${SQUARE}(?: en passant)?(?: and becomes a ${PIECE})?)`,
   Mover: SIDE, Other: SIDE, Leader: SIDE,
   captured: PIECE, promoted: PIECE,
@@ -27,6 +28,8 @@ const BLANK: Record<Blank | 'Side' | 'number' | 'square' | 'army', string> = {
   before: NUMBER, after: NUMBER, chance: NUMBER, otherChance: NUMBER,
   lead: POINTS, deficit: POINTS,
   clock: `(?:less than a second|${NUMBER} seconds?)`,
+  Me: SIDE, hung: 'a (?:knight|bishop|rook|queen)', Hung: 'A (?:knight|bishop|rook|queen)', place: SQUARE, games: NUMBER, wins: NUMBER,
+  ordinal: '(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)',
   Side: SIDE, number: NUMBER, square: SQUARE, army: `(?:only the king left|${FEW}(?:, ${FEW}){0,3}(?: and ${FEW})?)`,
 };
 
@@ -44,7 +47,7 @@ const allLines = (set: object | string): string[] =>
 
 const knows = (patterns: RegExp[], text: string) => text.length <= LONGEST_LINE && patterns.some((pattern) => pattern.test(text));
 
-const PATTERNS = allLines([CALLER, ANALYST, FANS, YOUR_MOVE, RADIO, LESSONS]).map(toPattern);
+const PATTERNS = allLines([CALLER, ANALYST, FANS, MEMORY, YOUR_MOVE, RADIO, LESSONS]).map(toPattern);
 
 export const isOurLine = (text: string) => knows(PATTERNS, text);
 
@@ -53,8 +56,8 @@ const patternsOf = new WeakMap<Style, RegExp[]>();
 export function isLineOf(style: Style, text: string) {
   let patterns = patternsOf.get(style);
   if (!patterns) {
-    const { caller, analyst, ask, verdicts, lessons, radio } = style;
-    patterns = allLines([caller, analyst, ask, verdicts, lessons, radio]).map(toPattern);
+    const { caller, analyst, memory, ask, verdicts, lessons, radio } = style;
+    patterns = allLines([caller, analyst, memory, ask, verdicts, lessons, radio]).map(toPattern);
     patternsOf.set(style, patterns);
   }
   return knows(patterns, text);

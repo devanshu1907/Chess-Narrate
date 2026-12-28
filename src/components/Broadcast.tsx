@@ -8,6 +8,7 @@ import { commentate } from '../lib/commentary';
 import { moveLabel } from '../lib/endCard';
 import { createJudge, type Judge } from '../lib/engine';
 import { betterMove, winChance } from '../lib/grade';
+import type { Memories } from '../lib/memory';
 import type { useLook } from '../lib/look';
 import { targetsFrom } from '../lib/moves';
 import { sideName, type GameDetails, type Side } from '../lib/pgn';
@@ -27,6 +28,7 @@ interface Props {
   details: GameDetails | null;
   side: Side | null; // whose fans the commentators are
   style: Style; // how they tell it
+  memories: Memories | null; // what they know from earlier games
   orientation: Side;
   look: ReturnType<typeof useLook>;
   onClose: () => void;
@@ -70,11 +72,11 @@ function useSwitch(key: string) {
 
 // Replays a finished game like a live event: two commentators, a pulse that follows the tension,
 // and a stop or two where the viewer plays the move.
-export default function Broadcast({ game, details, side, style, orientation, look, onClose }: Props) {
+export default function Broadcast({ game, details, side, style, memories, orientation, look, onClose }: Props) {
   const show = useMemo(() => {
-    const commentary = commentate(game, side, style);
+    const commentary = commentate(game, side, style, memories);
     return { commentary, steps: buildTimeline(game, commentary), stops: findStops(commentary, game), tension: tensions(game) };
-  }, [game, side, style]);
+  }, [game, side, style, memories]);
 
   const [script, setScript] = useState(show.commentary); // the written words, until fresher ones arrive
   const [index, setIndex] = useState(-1); // the last move played

@@ -12,7 +12,8 @@ import { turningPoint } from '../lib/beats';
 import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
-import type { ImportedGame } from '../lib/import';
+import { playerId, type ImportedGame } from '../lib/import';
+import type { Memories, PlayedGame } from '../lib/memory';
 import { forgetPlayer, loadPlayer, savePlayer } from '../lib/player';
 import WelcomeBack from './WelcomeBack';
 import GameImport from './GameImport';
@@ -40,6 +41,7 @@ import { shareLink, unpackGame, type SharedGame } from '../lib/share';
 const loadBroadcast = () => import('./Broadcast');
 const Broadcast = lazy(loadBroadcast);
 const Radio = lazy(() => import('./Radio'));
+const loadMemory = () => import('../lib/memory');
 const loadStyle = async (id: string) => (await import('../lib/style')).loadStyle(id);
 
 const STYLE_KEY = 'chess-style';
@@ -50,6 +52,7 @@ interface Show {
   details: GameDetails | null;
   side: Side | null;
   style: Style;
+  memories: Memories | null;
 }
 
 // Sample PGN game (Fried Liver Attack)
@@ -95,6 +98,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [loadedFenStart, setLoadedFenStart] = useState(SAMPLE_FEN);
   const [moves, setMoves] = useState<MoveItem[]>([]);
   const [loadedGame, setLoadedGame] = useState<{ details: GameDetails; moves: MoveItem[] } | null>(null); // who played, from the PGN
+  const [playedGame, setPlayedGame] = useState<{ played: PlayedGame; moves: MoveItem[] } | null>(null); // whose game it is, if it came from a username
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   // Both remember their position, so they lapse by themselves as soon as the board shows another one
   const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
@@ -852,7 +856,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   };
 
   // Opens a game, seen and told from one side if a side is given
-  const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black') => {
+  const openGame = async ({ startFen, moves: loadedMoves, details }: PgnGame, color?: 'white' | 'black', played?: PlayedGame) => {
     const loadId = ++loadIdRef.current;
     setIsPlaying(false);
     const key = gameKey(startFen, loadedMoves);
@@ -868,6 +872,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     setFanSide(color ?? null);
     setMoves(loadedMoves);
     setLoadedGame(details && { details, moves: loadedMoves });
+    setPlayedGame(played ? { played, moves: loadedMoves } : null);
     setLoadedFenStart(startFen);
     
     // Reset caches for the new game but keep the score of the usual starting position
@@ -896,9 +901,9 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   };
 
   // Returns what went wrong, or nothing
-  const handleLoadPgn = async (pgn: string, color?: 'white' | 'black') => {
+  const handleLoadPgn = async (pgn: string, color?: 'white' | 'black', played?: PlayedGame) => {
     try {
-      await openGame(readPgn(pgn), color);
+      await openGame(readPgn(pgn), color, played);
       return '';
     } catch (err) {
       if (err instanceof PgnError) return err.message;
@@ -1347,7 +1352,29 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   // The commentators need every score, and the verdicts must not change halfway through
   const canBroadcast = isGameFullyEvaluated() && evalQueue.length === 0 && toRefine.length + toCompare.length === 0;
 
-  const startShow = async (open: (show: Show) => void, show: Omit<Show, 'style'>, style: string) => {
+  const currentGame = { ...gradedGame, startClock: loadedGame?.details.startClock };
+  // Only a game from a username's list says who the visitor is. Once moves are tried out, it's no longer the game they played.
+  const played = playedGame?.moves === moves ? playedGame.played : null;
+
+  // Remember it for the commentators. It's saved again when the opening's name arrives.
+  useEffect(() => {
+    if (!canBroadcast || !played) return;
+    loadMemory()
+      .then(({ remember, summarise }) => remember(summarise(currentGame, played, opening?.name)))
+      .catch((error) => console.warn('Could not remember the game:', error));
+  }, [canBroadcast, played, opening]);
+
+  const recallGames = async () => {
+    if (!played) return null;
+    try {
+      return (await loadMemory()).recall(currentGame, played, opening?.name);
+    } catch (error) {
+      console.warn('Could not look up the earlier games:', error);
+      return null; // the show goes on without them
+    }
+  };
+
+  const startShow = async (open: (show: Show) => void, show: Omit<Show, 'style' | 'memories'>, style: string, recalling: Promise<Memories | null> = Promise.resolve(null)) => {
     const request = ++showRef.current;
     setIsPlaying(false);
     stopGeminiAudio();
@@ -1356,14 +1383,15 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     setStyleError('');
     try {
       const loaded = await loadStyle(style);
-      if (request === showRef.current) open({ ...show, style: loaded });
+      const memories = await recalling;
+      if (request === showRef.current) open({ ...show, style: loaded, memories });
     } catch (error) {
       console.error('Could not load the style:', error);
       if (request === showRef.current) setStyleError("This style couldn't be loaded. Check your connection and try again, or pick another one.");
     }
   };
 
-  const currentShow = { game: { ...gradedGame, startClock: loadedGame?.details.startClock }, details: currentDetails, side: fanSide };
+  const currentShow = { game: currentGame, details: currentDetails, side: fanSide };
 
   const chooseStyle = (id: string) => {
     setStyleId(id);
@@ -2204,7 +2232,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>}
           {styleError && <p role="alert" className="mt-2 w-full max-w-[500px] text-sm text-brand-danger">{styleError}</p>}
           <button
-            onClick={() => startShow(setBroadcast, currentShow, styleId)}
+            onClick={() => startShow(setBroadcast, currentShow, styleId, recallGames())}
             disabled={!canBroadcast}
             className="mt-3 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold bg-brand-accent text-white hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 focus-visible:outline-hidden cursor-pointer disabled:cursor-default"
           >
@@ -2212,7 +2240,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </button>
           {canBroadcast && (
             <button
-              onClick={() => startShow(setRadio, currentShow, styleId)}
+              onClick={() => startShow(setRadio, currentShow, styleId, recallGames())}
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
             >
               Listen on the radio
@@ -2239,10 +2267,12 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               onOpen={(game) => {
                 markGamesSeen();
                 setHasStarted(true);
-                handleLoadPgn(game.pgn, game.userColor);
+                handleLoadPgn(game.pgn, game.userColor, game);
               }}
               onForget={() => {
                 forgetPlayer();
+                loadMemory().then(({ forgetGames }) => forgetGames(playerId(player.site, player.name)))
+                  .catch((error) => console.warn('Could not forget the games:', error));
                 setPlayer(null);
                 setPlayerGames([]);
               }}

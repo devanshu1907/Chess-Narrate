@@ -29,6 +29,7 @@ export const ENGLISH = {
   seconds: '{count} seconds',
   numbers: 'two | three | four | five | six | seven | eight | nine | ten',
   onlyKing: 'only the king left',
+  ordinals: 'second | third | fourth | fifth | sixth | seventh | eighth | ninth | tenth', // for games
 };
 export type Words = typeof ENGLISH;
 
@@ -74,6 +75,9 @@ export const listOf = (pieces: PieceAt[], words: Words) =>
 // "two rooks"
 export const countOf = (type: PieceSymbol, count: number, words: Words) =>
   count === 1 ? pieceWord(type, 'one', words) : `${split(words.numbers)[count - 2]} ${pieceWord(type, 'many', words)}`;
+
+// "third". Nothing for 1 or for more than 10.
+export const ordinalOf = (count: number, words: Words): string | undefined => split(words.ordinals)[count - 2];
 
 export const pointsOf = (count: number, words: Words) => (count === 1 ? words.onePoint : fill(words.points, { count: String(count) }));
 
