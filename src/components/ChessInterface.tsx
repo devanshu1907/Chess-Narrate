@@ -41,6 +41,7 @@ import { shareLink, unpackGame, type SharedGame } from '../lib/share';
 const loadBroadcast = () => import('./Broadcast');
 const Broadcast = lazy(loadBroadcast);
 const Radio = lazy(() => import('./Radio'));
+const DangerSense = lazy(() => import('./DangerSense'));
 const loadMemory = () => import('../lib/memory');
 const loadStyle = async (id: string) => (await import('../lib/style')).loadStyle(id);
 
@@ -135,6 +136,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // The game being broadcast, as it was when it started
   const [broadcast, setBroadcast] = useState<Show | null>(null);
   const [radio, setRadio] = useState<Show | null>(null);
+  const [danger, setDanger] = useState<{ game: BeatGame; side: Side } | null>(null); // the game played as Danger Sense
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
   const [styleId, setStyleId] = useState(() =>
     savedChoice<string>(STYLE_KEY, Object.fromEntries(styles.map((style) => [style.id, style])), CLASSIC_ID));
@@ -1932,6 +1934,11 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           <Radio {...radio} onClose={() => setRadio(null)} />
         </Suspense>
       )}
+      {danger && (
+        <Suspense fallback={null}>
+          <DangerSense {...danger} look={look} onClose={() => setDanger(null)} />
+        </Suspense>
+      )}
 
       {!isStartScreen && <h1 className="sr-only">{HEADLINE}</h1>}
 
@@ -2244,6 +2251,19 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
               className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
             >
               Listen on the radio
+            </button>
+          )}
+          {canBroadcast && (
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                stopGeminiAudio();
+                hush();
+                setDanger({ game: currentGame, side: played?.userColor ?? fanSide ?? boardOrientation });
+              }}
+              className="mt-2 w-full max-w-[500px] min-h-11 px-5 py-2.5 rounded-pill text-sm font-semibold border border-brand-hairline-strong text-brand-ink hover:bg-brand-canvas-soft2 transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer"
+            >
+              Test your Danger Sense as {sideName(played?.userColor ?? fanSide ?? boardOrientation, currentDetails)}
             </button>
           )}
         </>)}

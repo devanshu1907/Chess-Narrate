@@ -62,6 +62,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Styles and Languages**: The broadcast and the radio can tell a game as a football final, a boxing match or a nature documentary, or in Spanish. Each one is a text file in `src/data/styles`, and its README explains how to add another without any code.
 * **A Memory**: Each analysed game from a username leaves a small summary in the browser. In the next one, the commentators can mention it: a knight left on the same square again, another time scramble, or how this opening went before.
 * **Season**: `/season` tells the last 20 remembered games as a story, such as the best win, the comeback and the opening that keeps winning or losing. Every chapter links to its games.
+* **Danger Sense**: Your own game plays like a film, and you press a button when you feel that something is there. It counts the moments you spotted and the false alarms, then shows what was there.
 * **Copy Buttons**: One-click shortcuts to copy the current game PGN or board FEN straight to the clipboard.
 * **Local Storage Key Persistence**: Safely saves the user's Gemini API key locally inside the browser's storage, ensuring it is preserved across page reloads.
 
