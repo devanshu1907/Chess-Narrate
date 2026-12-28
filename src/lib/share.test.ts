@@ -13,12 +13,13 @@ const details: GameDetails = {
 // A long legal game with every kind of move in it. The same one each time.
 function longGame(moveCount: number) {
   const chess = new Chess();
-  const moves: { san: string }[] = [];
+  const moves: { san: string; from: string; to: string; fen: string }[] = [];
   let seed = 7;
   while (moves.length < moveCount && !chess.isGameOver()) {
     const legal = chess.moves();
     seed = (seed * 48271) % 2147483647;
-    moves.push({ san: chess.move(legal[seed % legal.length]).san });
+    const { san, from, to, after } = chess.move(legal[seed % legal.length]);
+    moves.push({ san, from, to, fen: after });
   }
   return { moves, end: chess.fen() };
 }
@@ -26,13 +27,21 @@ function longGame(moveCount: number) {
 it('fits 60 moves each, with names and ratings, in 300 characters', () => {
   const { moves, end } = longGame(120);
   expect(moves).toHaveLength(120);
-  const link = shareLink('https://chessnarrate.com', START, moves, details);
+  const link = shareLink('https://chessnarrate.com', { startFen: START, moves }, details, 'black', 60);
   expect(link.length).toBeLessThan(300);
 
   const game = unpackGame(new URL(link).search);
   expect(game.moves.map((m) => m.san)).toEqual(moves.map((m) => m.san));
   expect(game.moves.at(-1)!.fen).toBe(end);
   expect(game.details).toEqual(details);
+});
+
+it('keeps the side, and opens links without one as neutral', () => {
+  const moves = [{ san: 'e4' }];
+  expect(unpackGame(packGame(START, moves, details, 'white')).side).toBe('white');
+  expect(unpackGame(packGame(START, moves, null, 'black')).side).toBe('black');
+  expect(unpackGame(packGame(START, moves, details)).side).toBeNull();
+  expect(unpackGame('m=B&s=nonsense').side).toBeNull();
 });
 
 it('keeps the opening of links that were already sent', () => {

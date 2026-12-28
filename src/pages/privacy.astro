@@ -27,7 +27,7 @@ import Layout from '../layouts/Layout.astro';
 					1. Your Games Stay on Your Device
 				</h2>
 				<p>
-					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database on our side, and we don't receive your games. There are two exceptions. The optional Gemini feature in section 3 sends moves to Google. And if you use "Copy link", the link itself holds the moves, the players' names and ratings and the result, so whoever has it can see them, and our web host receives them when someone opens it. We don't store them.
+					The chess engine (Stockfish) runs <strong>in your browser</strong>, so your games and positions are analyzed on your own device. We have no accounts and no database on our side, and we don't receive your games. There are three exceptions. The optional Gemini feature in section 3 sends moves to Google. The commentators in a broadcast or a radio show, also in section 3, send their lines to our web host, Cloudflare, and sometimes on to Google. And if you use "Copy link", the link itself holds the moves, the players' names and ratings and the result, so whoever has it can see them, and our web host receives them when someone opens it. If you paste the link into a chat app, the app opens it too, and our web host draws it a picture of the board with the names on it. We don't store any of this, but the app may keep its copy.
 				</p>
 			</div>
 
@@ -46,6 +46,9 @@ import Layout from '../layouts/Layout.astro';
 				</h2>
 				<p>
 					If you add your own Gemini API key, your browser sends requests straight to Google. A move comment sends the move, its rating, the score change and the engine's best move. A game review sends all the moves and both sides' statistics. Spoken commentary sends the text to be read aloud. Google's own privacy rules cover what it does with them. Without a key, speech uses your browser's voices, and some browsers create those online too.
+				</p>
+				<p class="mt-2">
+					The two commentators in a broadcast or a radio show speak with AI voices from our web host, Cloudflare, and this needs no key from you. Your browser sends it their lines, such as "Knight takes f7". In a broadcast, Google's AI can also reword the lines, and then our web host passes them on to Google. We send neither of them the players' names with the lines, and Google doesn't get your IP address. Our web host keeps the new wording and the recordings for up to 30 days, so the same line doesn't have to be made twice. There is a daily limit for all visitors together, and after that your browser's own voices take over. "Voices off" stops the voices, but not the rewording.
 				</p>
 			</div>
 
