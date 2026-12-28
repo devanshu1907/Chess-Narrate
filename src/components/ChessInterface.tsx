@@ -13,7 +13,7 @@ import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
-import { askMaia } from '../lib/maia';
+import { askMaia, loadMaia } from '../lib/maia';
 import { recordingFormat } from '../lib/recording';
 import { maiaFor, whereItWentWrong, whoTriesAgain } from '../lib/secondChance';
 import { playerId, type ImportedGame } from '../lib/import';
@@ -168,6 +168,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [isRecording, setIsRecording] = useState(false); // the visitor's own voice over the game
   const [secondChance, setSecondChance] = useState<SecondChance | null>(null); // a lost game being finished against Maia
   const [maiaFailed, setMaiaFailed] = useState(false);
+  const [loadedMaia, setLoadedMaia] = useState<number | null>(null); // the rating of the one that is ready to play
   const maiaRef = useRef(0); // goes up when a new move is asked for or the game is left, so a late answer is ignored
   const [fanSide, setFanSide] = useState<Side | null>(null); // whose fans the commentators are. Null for neither.
   const [styleId, setStyleId] = useState(() =>
@@ -471,8 +472,10 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     try {
       // Nobody answers at once
       const [move] = await Promise.all([askMaia(rating, fens), new Promise((resolve) => setTimeout(resolve, 900))]);
+      setLoadedMaia(rating);
       if (request === maiaRef.current) handleAiBestMoveRef.current(move);
     } catch (error) {
+      setLoadedMaia(null);
       if (request !== maiaRef.current) return;
       console.warn('Maia could not move:', error);
       setMaiaFailed(true);
@@ -814,6 +817,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     window.speechSynthesis.speak(utterance);
   };
 
+  const isMaiaLoading = !!secondChance && loadedMaia !== secondChance.rating;
+
   // Trigger narration logic when current position changes
   useEffect(() => {
     const activeFen = currentMoveIndex === -1 ? loadedFenStart : moves[currentMoveIndex]?.fen;
@@ -1052,6 +1057,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     setIsPlaying(false);
     setSecondChance({ ...chance }); // a new object, so starting over forgets an answer on its way
     setMaiaFailed(false);
+    // If it can't be fetched yet, the first move tries again and says so
+    loadMaia(chance.rating).then(() => setLoadedMaia(chance.rating), () => {});
     setGameMode('play');
     setGameStatus('active');
     setIsAiThinking(false);
@@ -2335,7 +2342,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  AI is thinking...
+                  {isMaiaLoading ? 'Loading Maia…' : 'AI is thinking...'}
                 </span>
               ) : (
                 <span className="text-emerald-500 font-semibold">{isPlayersTurn ? 'Your Turn' : "AI's Turn"}</span>
