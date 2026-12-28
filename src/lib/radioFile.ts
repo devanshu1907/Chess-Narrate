@@ -4,7 +4,7 @@ import { fetchSpeech, isVoiceOff } from './cloudVoices';
 import type { RadioLine } from './radio';
 import type { ChessSound } from './sounds';
 
-export const RATE = 24_000; // samples a second, as the voices come
+export const RATE = 24_000; // samples a second, plenty for speech
 const AT_ONCE = 3; // requests
 const TRIES = 2;
 

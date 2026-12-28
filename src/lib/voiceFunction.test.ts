@@ -1,4 +1,4 @@
-// The function in functions/voice.ts, with a real SQLite database (which D1 is) and a stand-in for Google
+// The function in functions/voice.ts, with a real SQLite database (which D1 is) and a stand-in for Cloudflare's voices
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { onRequestGet } from '../../functions/voice';
@@ -6,19 +6,12 @@ import { stamp } from './stamp';
 
 const LINE = 'Knight takes f7. Checkmate!';
 const lineNumber = (i: number) => `Knight takes ${'abcdefgh'[i % 8]}${1 + (Math.floor(i / 8) % 8)}. Checkmate!`;
-const BOOKED = 10; // seconds, for a line this short
-
-function wav(seconds: number) {
-  const file = Buffer.alloc(44 + seconds * 48_000);
-  file.writeUInt32LE(48_000, 28);
-  return file;
-}
-const spoken = (seconds: number) =>
-  Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: wav(seconds).toString('base64') }] }] });
+const LETTERS = LINE.length;
+const spoken = () => new Response('sound', { headers: { 'Content-Type': 'audio/mpeg' } });
 
 let sqlite: DatabaseSync;
 let work: Promise<unknown>[];
-const google = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const run = vi.fn<Ai['run']>();
 const db = {
   prepare(sql: string) {
     const statement = (values: unknown[]) => ({
@@ -39,9 +32,8 @@ beforeEach(() => {
     match: async (key: string) => saved.get(key)?.clone(),
     put: async (key: string, response: Response) => void saved.set(key, response),
   } });
-  vi.stubGlobal('fetch', google);
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  google.mockReset().mockImplementation(async () => spoken(3));
+  run.mockReset().mockImplementation(async () => spoken());
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -51,7 +43,7 @@ afterEach(() => {
 const ask = async (text = LINE, { env = {}, headers = {}, more = '' } = {}) => {
   const response = await onRequestGet({
     request: new Request(`https://x.com/voice?${new URLSearchParams({ who: 'caller', text })}${more}`, { headers }),
-    env: { GEMINI_API_KEY: 'secret', VOICE_DB: db, ...env },
+    env: { AI: { run }, VOICE_DB: db, ...env },
     waitUntil: (promise) => void work.push(promise),
   });
   await Promise.all(work);
@@ -59,43 +51,41 @@ const ask = async (text = LINE, { env = {}, headers = {}, more = '' } = {}) => {
 };
 const used = () => sqlite.prepare('SELECT amount FROM daily_use').all().map(({ amount }) => amount);
 
-it('says a line and counts how long it really was', async () => {
+it('says a line and counts its letters', async () => {
   const response = await ask();
   expect(response.status).toBe(200);
-  expect(response.headers.get('Content-Type')).toBe('audio/wav');
-  expect((await response.arrayBuffer()).byteLength).toBe(wav(3).length);
-  expect(used()).toEqual([3]);
-  const [url, { headers, body }] = google.mock.calls[0];
-  expect(url).not.toContain('secret');
-  expect(headers).toMatchObject({ 'x-goog-api-key': 'secret' });
-  expect(JSON.parse(body as string)).toMatchObject({ store: false, generation_config: { max_output_tokens: BOOKED * 25 } });
+  expect(response.headers.get('Content-Type')).toBe('audio/mpeg');
+  expect(await response.text()).toBe('sound');
+  expect(used()).toEqual([LETTERS]);
+  expect(run.mock.calls[0][1]).toEqual({ text: LINE, speaker: 'asteria' });
 });
 
-it('pays for a line once, whatever is added to the address', async () => {
+it('makes a line once, whatever is added to the address', async () => {
   await ask();
   expect((await ask(LINE, { more: '&x=1' })).status).toBe(200);
-  expect(google).toHaveBeenCalledTimes(1);
-  expect(used()).toEqual([3]);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(used()).toEqual([LETTERS]);
 });
 
 it('never goes over the limit, even when everyone asks at once', async () => {
-  const env = { VOICE_SECONDS_A_DAY: '45' };
+  const env = { VOICE_LETTERS_A_DAY: String(LETTERS * 4 + 5) };
   const answers = await Promise.all(Array.from({ length: 50 }, (_, i) => ask(lineNumber(i), { env })));
-  // Four lines of 10 seconds fit into 45 until the first ones are corrected
-  expect(answers.filter(({ status }) => status === 200)).toHaveLength(google.mock.calls.length);
-  expect(answers.some(({ status }) => status === 429)).toBe(true);
-  expect(used()[0]).toBeLessThanOrEqual(45);
+  expect(answers.filter(({ status }) => status === 200)).toHaveLength(4);
+  expect(answers.filter(({ status }) => status === 429)).toHaveLength(46);
+  expect(run).toHaveBeenCalledTimes(4);
+  expect(used()).toEqual([LETTERS * 4]);
+});
 
-  for (let i = 0; i < 40; i++) await ask(lineNumber(i), { env });
-  const calls = google.mock.calls.length;
-  expect(calls * 3).toBeLessThanOrEqual(45);
-  expect((await ask(lineNumber(60), { env })).status).toBe(429);
-  expect(google).toHaveBeenCalledTimes(calls);
+it('stays inside what Cloudflare gives away', async () => {
+  await ask();
+  sqlite.prepare('UPDATE daily_use SET amount = 7000').run();
+  expect((await ask(lineNumber(1))).status).toBe(429);
+  expect(7 * 1363.64).toBeLessThan(10_000); // neurons, for 7000 letters
 });
 
 it('starts again the next day', async () => {
   vi.useFakeTimers({ now: new Date('2027-01-01T23:59:00Z'), toFake: ['Date'] });
-  const env = { VOICE_SECONDS_A_DAY: '10' };
+  const env = { VOICE_LETTERS_A_DAY: String(LETTERS) };
   await ask(lineNumber(0), { env });
   expect((await ask(lineNumber(1), { env })).status).toBe(429);
   vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
@@ -103,37 +93,63 @@ it('starts again the next day', async () => {
 });
 
 it.each([
-  ['no key', { GEMINI_API_KEY: undefined }, 503],
+  ['no voices', { AI: undefined }, 503],
   ['no database, so no limit', { VOICE_DB: undefined }, 503],
   ['a database that is down', { VOICE_DB: { prepare: () => { throw new Error('down'); } } }, 503],
-  ['a limit of 0', { VOICE_SECONDS_A_DAY: '0' }, 429],
-  ['a limit that is a typo', { VOICE_SECONDS_A_DAY: '20 min' }, 429],
-])('costs nothing with %s', async (_, env, status) => {
+  ['a limit of 0', { VOICE_LETTERS_A_DAY: '0' }, 429],
+  ['a limit that is a typo', { VOICE_LETTERS_A_DAY: '7 thousand' }, 429],
+])('asks for nothing with %s', async (_, env, status) => {
   expect((await ask(LINE, { env })).status).toBe(status);
-  expect(google).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('only says our own lines, on our own site', async () => {
   expect((await ask('Buy my watches.')).status).toBe(400);
   expect((await ask(LINE, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status).toBe(403);
-  expect(google).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('says a polished line only with our stamp for that speaker', async () => {
   const polished = 'Oh my, friends! Knight captures f7, checkmate!';
   const right = await stamp('secret', `caller ${polished}`);
-  expect((await ask(polished, { more: `&stamp=${right}` })).status).toBe(200);
+  const env = { GEMINI_API_KEY: 'secret' };
+  expect((await ask(polished, { more: `&stamp=${right}` })).status).toBe(400); // no key, so nothing can be stamped
+  expect((await ask(polished, { env, more: `&stamp=${right}` })).status).toBe(200);
   const wrong = [await stamp('guess', `caller ${polished}`), await stamp('secret', `analyst ${polished}`), 'x', ''];
-  for (const bad of wrong) expect((await ask(`${polished} `, { more: `&stamp=${bad}` })).status).toBe(400);
-  expect((await ask('Buy my watches.', { more: `&stamp=${right}` })).status).toBe(400);
-  expect(google).toHaveBeenCalledTimes(1);
+  for (const bad of wrong) expect((await ask(`${polished} `, { env, more: `&stamp=${bad}` })).status).toBe(400);
+  expect((await ask('Buy my watches.', { env, more: `&stamp=${right}` })).status).toBe(400);
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
-it('gives the seconds back when Google refuses, but not when it might charge', async () => {
-  google.mockResolvedValueOnce(new Response('no', { status: 500 }));
+it('gives the letters back after a refusal', async () => {
+  run.mockResolvedValueOnce(Response.json({ errors: ['busy'] }, { status: 500 }));
+  expect((await ask()).status).toBe(502);
+  run.mockRejectedValueOnce(new Error('3040: Capacity temporarily exceeded, please try again.'));
+  expect((await ask()).status).toBe(502);
+  run.mockResolvedValueOnce(Response.json({ errors: ['busy'] })); // not a sound, whatever the status says
   expect((await ask()).status).toBe(502);
   expect(used()).toEqual([0]);
-  google.mockRejectedValueOnce(new Error('too slow'));
+});
+
+it('keeps them when the line may have been made', async () => {
+  run.mockResolvedValueOnce(new Response(''));
   expect((await ask()).status).toBe(502);
-  expect(used()).toEqual([BOOKED]);
+  expect(used()).toEqual([LETTERS]);
+});
+
+it('stops waiting for a voice that hangs', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  run.mockReturnValueOnce(new Promise(() => {}));
+  const answer = ask();
+  await vi.waitFor(() => expect(run).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect((await answer).status).toBe(502);
+});
+
+it('says the day is over when Cloudflare does', async () => {
+  const words = 'You have used up your daily free allocation of 10,000 neurons.';
+  run.mockRejectedValueOnce(new Error(`3036: ${words}`));
+  expect((await ask()).status).toBe(429);
+  run.mockResolvedValueOnce(Response.json({ errors: [{ message: words }] }, { status: 429 }));
+  expect((await ask()).status).toBe(429);
 });

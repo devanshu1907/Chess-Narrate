@@ -1,5 +1,6 @@
 // Lets an AI freshen up the commentators' lines for one broadcast, and only sends back what passed the check in
-// src/lib/check.ts. Runs on Cloudflare, with the same key, database and set-up as voice.ts.
+// src/lib/check.ts. Runs on Cloudflare, with the same database as
+// voice.ts and a secret called GEMINI_API_KEY. Without the key the lines stay as written.
 import { book, correct, limitFrom, today } from '../src/lib/dailyLimit';
 import { choose, MOST_PAIRS, polishRequest, readReply, type Pair } from '../src/lib/polish';
 import { isOurLine } from '../src/lib/spokenLines';
