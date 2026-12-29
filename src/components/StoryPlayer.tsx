@@ -6,107 +6,8 @@ import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../util
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 import { useBoardKeys } from '../lib/keys';
 import { useLook } from '../lib/look';
-
-// ── Move quality helpers ──────────────────────────────────────────────────────
-
-const QUALITY_LABEL: Record<MoveQuality, string> = {
-  brilliant: 'Brilliant!!',
-  best: 'Best',
-  excellent: 'Excellent',
-  good: 'Good',
-  book: 'Book',
-  interesting: 'Interesting',
-  unclear: 'Unclear',
-  dubious: 'Dubious',
-  mistake: 'Mistake',
-  blunder: 'Blunder',
-  only_move: 'Only Move',
-};
-
-const QUALITY_SYMBOL: Record<MoveQuality, string> = {
-  brilliant: '!!',
-  best: '',
-  excellent: '!',
-  good: '',
-  book: '',
-  interesting: '!?',
-  unclear: '∞',
-  dubious: '?!',
-  mistake: '?',
-  blunder: '??',
-  only_move: '□',
-};
-
-const QUALITY_COLOR: Record<MoveQuality, string> = {
-  brilliant: '#26c6da',   // cyan (matches ChessInterface.tsx)
-  best: '#22c55e',        // green
-  excellent: '#4ade80',   // light green
-  good: '#86efac',        // pale green
-  book: '#8b5a2b',        // brown/ochre (matches ChessInterface.tsx)
-  interesting: '#fb923c', // orange
-  unclear: '#94a3b8',     // slate
-  dubious: '#f97316',     // orange
-  mistake: '#f87171',     // red-ish
-  blunder: '#ef4444',     // red
-  only_move: '#60a5fa',   // blue
-};
-
-const QUALITY_BG: Record<MoveQuality, string> = {
-  brilliant: 'rgba(38, 198, 218, 0.15)',
-  best: 'rgba(34,197,94,0.12)',
-  excellent: 'rgba(74,222,128,0.12)',
-  good: 'transparent',
-  book: 'rgba(139, 90, 43, 0.15)',
-  interesting: 'rgba(251,146,60,0.12)',
-  unclear: 'rgba(148,163,184,0.10)',
-  dubious: 'rgba(249,115,22,0.12)',
-  mistake: 'rgba(248,113,113,0.12)',
-  blunder: 'rgba(239,68,68,0.15)',
-  only_move: 'rgba(96,165,250,0.12)',
-};
-
-const QUALITY_ICON: Record<MoveQuality, string> = {
-  brilliant: '!!',
-  best: '✓',
-  excellent: '★',
-  good: '✓',
-  book: '📖',
-  interesting: '!?',
-  unclear: '∞',
-  dubious: '?!',
-  mistake: '?',
-  blunder: '??',
-  only_move: '□',
-};
-
-function MoveQualityBadge({ quality }: { quality: MoveQuality }) {
-  const symbol = QUALITY_SYMBOL[quality];
-  if (!symbol && quality !== 'best' && quality !== 'good') return null;
-  if (!symbol) return null;
-  return (
-    <span
-      title={QUALITY_LABEL[quality]}
-      style={{ color: QUALITY_COLOR[quality], fontSize: '0.7em', fontWeight: 700, letterSpacing: '-0.02em' }}
-    >{symbol}</span>
-  );
-}
-
-function QualityDot({ quality }: { quality: MoveQuality }) {
-  return (
-    <span
-      title={QUALITY_LABEL[quality]}
-      style={{
-        display: 'inline-block',
-        width: 7,
-        height: 7,
-        borderRadius: '50%',
-        backgroundColor: QUALITY_COLOR[quality],
-        flexShrink: 0,
-        marginTop: 1,
-      }}
-    />
-  );
-}
+import { isNotable, lookOf, moveSquares } from '../lib/quality';
+import QualityIcon, { BOARD_BADGE } from './QualityIcon';
 
 interface MoveItem {
   san: string;
@@ -621,26 +522,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
   const lastMove = currentMoveIndex >= 0 ? moves[currentMoveIndex] : null;
   const customSquareStyles: Record<string, React.CSSProperties> = {};
   if (lastMove) {
-    customSquareStyles[lastMove.from] = { backgroundColor: 'rgba(0, 112, 243, 0.12)' };
-    const quality = story.moveClassifications[currentMoveIndex] as MoveQuality | undefined;
-    if (quality) {
-      const highlightColors: Record<MoveQuality, string> = {
-        book: 'rgba(139, 90, 43, 0.25)',
-        brilliant: 'rgba(38, 198, 218, 0.25)',
-        best: 'rgba(16, 185, 129, 0.25)',
-        excellent: 'rgba(102, 187, 106, 0.25)',
-        only_move: 'rgba(148, 163, 184, 0.25)',
-        unclear: 'rgba(120, 144, 156, 0.25)',
-        interesting: 'rgba(236, 64, 122, 0.25)',
-        dubious: 'rgba(171, 71, 188, 0.25)',
-        mistake: 'rgba(249, 115, 22, 0.25)',
-        blunder: 'rgba(239, 68, 68, 0.25)',
-        good: 'rgba(0, 112, 243, 0.15)',
-      };
-      customSquareStyles[lastMove.to] = { backgroundColor: highlightColors[quality] ?? 'rgba(0, 112, 243, 0.25)' };
-    } else {
-      customSquareStyles[lastMove.to] = { backgroundColor: 'rgba(0, 112, 243, 0.25)' };
-    }
+    Object.assign(customSquareStyles, moveSquares(lastMove, story.moveClassifications[currentMoveIndex] as MoveQuality | undefined));
   }
 
   // Custom square renderer to show move quality emoticons on the board
@@ -651,20 +533,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
     let badge = null;
     if (isDestination) {
       const quality = story.moveClassifications[currentMoveIndex] as MoveQuality | undefined;
-      if (quality) {
-        const icon = QUALITY_ICON[quality];
-        if (icon) {
-          badge = (
-            <div
-              className="absolute top-0.5 right-0.5 z-10 w-4 h-4 md:w-5 md:h-5 rounded-full flex items-center justify-center text-[8px] md:text-[10px] font-bold text-white shadow-md select-none pointer-events-none"
-              style={{ backgroundColor: QUALITY_COLOR[quality] }}
-              title={QUALITY_LABEL[quality]}
-            >
-              {icon}
-            </div>
-          );
-        }
-      }
+      if (quality) badge = <QualityIcon quality={quality} className={BOARD_BADGE} />;
     }
 
     const highlightStyle = customSquareStyles[square] || {};
@@ -923,14 +792,12 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                         }}
                         className={`text-left px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer flex items-center gap-1 ${
                           currentMoveIndex === whiteIdx
-                            ? 'font-semibold'
+                            ? 'bg-brand-accent/10 text-brand-accent font-semibold'
                             : 'text-brand-ink hover:bg-brand-canvas-soft2'
                         }`}
-                        style={currentMoveIndex === whiteIdx ? { backgroundColor: whiteQ ? QUALITY_BG[whiteQ] : 'rgba(0,112,243,0.08)', color: whiteQ ? QUALITY_COLOR[whiteQ] : 'var(--color-brand-accent)' } : (whiteQ && whiteQ !== 'good' && whiteQ !== 'best' ? { backgroundColor: QUALITY_BG[whiteQ] } : {})}
                       >
-                        {whiteQ && <QualityDot quality={whiteQ} />}
                         <span>{whiteMove.san}</span>
-                        {whiteQ && <MoveQualityBadge quality={whiteQ} />}
+                        {whiteQ && isNotable(whiteQ) && <QualityIcon quality={whiteQ} className="w-3.5 h-3.5" />}
                       </button>
                       {blackMove && blackQ ? (
                         <button
@@ -942,14 +809,12 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                           }}
                           className={`text-left px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer flex items-center gap-1 ${
                             currentMoveIndex === blackIdx
-                              ? 'font-semibold'
+                              ? 'bg-brand-accent/10 text-brand-accent font-semibold'
                               : 'text-brand-ink hover:bg-brand-canvas-soft2'
                           }`}
-                          style={currentMoveIndex === blackIdx ? { backgroundColor: blackQ ? QUALITY_BG[blackQ] : 'rgba(0,112,243,0.08)', color: blackQ ? QUALITY_COLOR[blackQ] : 'var(--color-brand-accent)' } : (blackQ && blackQ !== 'good' && blackQ !== 'best' ? { backgroundColor: QUALITY_BG[blackQ] } : {})}
                         >
-                          {blackQ && <QualityDot quality={blackQ} />}
                           <span>{blackMove.san}</span>
-                          {blackQ && <MoveQualityBadge quality={blackQ} />}
+                          {blackQ && isNotable(blackQ) && <QualityIcon quality={blackQ} className="w-3.5 h-3.5" />}
                         </button>
                       ) : blackMove ? (
                         <button
@@ -1029,17 +894,18 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
             {/* Move breakdown */}
             <div className="grid grid-cols-2 gap-x-4 gap-y-1">
               {([
-                ['brilliant', '!!', story.whiteStats.brilliant, story.blackStats.brilliant],
-                ['best', '✓', story.whiteStats.best + story.whiteStats.excellent, story.blackStats.best + story.blackStats.excellent],
-                ['book', '📖', story.whiteStats.book, story.blackStats.book],
-                ['mistake', '?', story.whiteStats.mistake, story.blackStats.mistake],
-                ['blunder', '??', story.whiteStats.blunder, story.blackStats.blunder],
-                ['dubious', '?!', story.whiteStats.dubious, story.blackStats.dubious],
-              ] as [MoveQuality | string, string, number, number][]).map(([q, symbol, w, b]) => (
-                <React.Fragment key={String(q)}>
+                ['brilliant', story.whiteStats.brilliant, story.blackStats.brilliant],
+                ['best', story.whiteStats.best + story.whiteStats.excellent, story.blackStats.best + story.blackStats.excellent],
+                ['book', story.whiteStats.book, story.blackStats.book],
+                ['mistake', story.whiteStats.mistake, story.blackStats.mistake],
+                ['blunder', story.whiteStats.blunder, story.blackStats.blunder],
+                ['dubious', story.whiteStats.dubious, story.blackStats.dubious],
+              ] as [MoveQuality, number, number][]).map(([q, w, b]) => (
+                <React.Fragment key={q}>
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono" style={{ color: QUALITY_COLOR[q as MoveQuality] ?? '#94a3b8' }}>
-                      {symbol} {QUALITY_LABEL[q as MoveQuality] ?? q}
+                    <span className="flex items-center gap-1.5 text-xs text-brand-body">
+                      <span aria-hidden="true"><QualityIcon quality={q} /></span>
+                      {lookOf(q).label}
                     </span>
                     <div className="flex gap-2 font-mono text-[10px]">
                       <span style={{ color: 'var(--color-brand-ink)' }}>{w}</span>

@@ -27,12 +27,15 @@ import ScoreBar from './ScoreBar';
 import NarratorBox from './NarratorBox';
 import WinningChances from './WinningChances';
 import MoveList from './MoveList';
+import QualityIcon, { BOARD_BADGE } from './QualityIcon';
+import { moveSquares } from '../lib/quality';
 import GameStatistics from './GameStatistics';
 import GameReview from './GameReview';
 import SettingsPanel from './SettingsPanel';
 import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
-import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
+import { findOpening, loadOpenings, type OpeningBook } from '../lib/openings';
+import OpeningPanel from './OpeningPanel';
 import { DEEP_DEPTH, nextSearch, progressOf, uncompared, unrefined } from '../lib/passes';
 import { NO_ANSWER, openEngine } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
@@ -423,13 +426,13 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     }
   }, [moves, loadedFenStart, evalCache]);
 
-  // Opening names download with the first move or game, not with the page
-  const [openingNames, setOpeningNames] = useState<OpeningNames | null>(null);
+  // The openings download with the first move or game, not with the page
+  const [openingBook, setOpeningBook] = useState<OpeningBook | null>(null);
   useEffect(() => {
-    if (moves.length === 0 || openingNames) return;
-    loadOpenings().then(setOpeningNames).catch((err) => console.warn('No opening names:', err));
-  }, [moves, openingNames]);
-  const opening = React.useMemo(() => (openingNames ? findOpening(moves, openingNames) : null), [moves, openingNames]);
+    if ((moves.length === 0 && gameMode !== 'play') || openingBook) return;
+    loadOpenings().then(setOpeningBook).catch((err) => console.warn('No opening names:', err));
+  }, [moves, gameMode, openingBook]);
+  const opening = React.useMemo(() => (openingBook ? findOpening(moves, openingBook.names) : null), [moves, openingBook]);
 
   // Run the next search: quick looks first, then the deeper pass
   const toRefine = unrefined([loadedFenStart, ...moves.map(m => m.fen)], evalCache, depthCache);
@@ -1375,34 +1378,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return selected;
     const lastMove = moves[currentMoveIndex];
     
-    const styles: Record<string, any> = {
-      [lastMove.from]: {
-        backgroundColor: 'rgba(0, 112, 243, 0.12)',
-      }
-    };
-    
-    const qualityInfo = isBeforeTry ? null : getMoveQualityInfo(currentMoveIndex);
-    if (qualityInfo) {
-      const highlightColors: Record<string, string> = {
-        book: 'rgba(139, 90, 43, 0.25)',
-        brilliant: 'rgba(38, 198, 218, 0.25)',
-        best: 'rgba(16, 185, 129, 0.25)',
-        excellent: 'rgba(102, 187, 106, 0.25)',
-        only_move: 'rgba(148, 163, 184, 0.25)',
-        unclear: 'rgba(120, 144, 156, 0.25)',
-        interesting: 'rgba(236, 64, 122, 0.25)',
-        dubious: 'rgba(171, 71, 188, 0.25)',
-        mistake: 'rgba(249, 115, 22, 0.25)',
-        blunder: 'rgba(239, 68, 68, 0.25)',
-        good: 'rgba(0, 112, 243, 0.15)',
-      };
-      
-      const bgColor = highlightColors[qualityInfo.quality] || 'rgba(0, 112, 243, 0.25)';
-      styles[lastMove.to] = { backgroundColor: bgColor };
-    } else {
-      styles[lastMove.to] = { backgroundColor: 'rgba(0, 112, 243, 0.25)' };
-    }
-    
+    const styles = moveSquares(lastMove, isBeforeTry ? undefined : getMoveQualityInfo(currentMoveIndex)?.quality);
     return { ...styles, ...selected };
   };
 
@@ -1414,16 +1390,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     let badge = null;
     if (isDestination && !isBeforeTry) {
       const qualityInfo = getMoveQualityInfo(currentMoveIndex);
-      if (qualityInfo && qualityInfo.icon && qualityInfo.badgeColor) {
-        badge = (
-          <div 
-            className={`absolute top-0.5 right-0.5 z-10 w-4 h-4 md:w-5 md:h-5 rounded-full flex items-center justify-center text-[8px] md:text-[10px] font-bold text-white shadow-md select-none pointer-events-none ${qualityInfo.badgeColor}`}
-            title={qualityInfo.label}
-          >
-            {qualityInfo.icon}
-          </div>
-        );
-      }
+      if (qualityInfo) badge = <QualityIcon quality={qualityInfo.quality} className={BOARD_BADGE} />;
     }
 
     const highlightStyle = getCustomSquareStyles()[square] || {};
@@ -1860,6 +1827,19 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
         </div>
         <a href={problemMail(window.location.href, navigator.userAgent)} className={PROBLEM_LINK}>Something wrong?</a>
 
+        {/* Not in a second chance: it could give away the move to find */}
+        {openingBook && !secondChance && (moves.length > 0 || gameMode === 'play') && (
+          <OpeningPanel
+            book={openingBook}
+            startFen={loadedFenStart}
+            moves={moves}
+            current={currentMoveIndex}
+            heading={gameMode === 'play' && gameStatus === 'active' && currentMoveIndex === moves.length - 1
+              ? (isPlayersTurn ? 'Your likely moves' : "The computer's likely replies")
+              : 'Likely next moves'}
+          />
+        )}
+
         {gameMode === 'analysis' && moves.length > 0 && (<>
           <div className="mt-4 w-full max-w-[500px] flex items-center gap-2">
             <label htmlFor="chess-style" className="w-20 shrink-0 text-sm text-brand-body">Style</label>
@@ -2243,11 +2223,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
             />
           ) : (
             <>
-              {opening && (
-                <p className="text-xs font-sans text-brand-body mb-3">
-                  Opening: <span className="font-semibold text-brand-ink">{opening.name}</span>
-                </p>
-              )}
               <MoveList game={gradedGame} current={currentMoveIndex} onJump={jumpToMove} />
 
               {/* Move quality statistics */}

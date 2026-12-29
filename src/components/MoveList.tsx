@@ -1,5 +1,7 @@
 import { isWhiteMoveIn, moveNumberIn } from '../lib/gameMoves';
 import { gradeMove, type GradedGame } from '../lib/grade';
+import { isNotable } from '../lib/quality';
+import QualityIcon from './QualityIcon';
 
 interface Props {
   game: GradedGame;
@@ -7,7 +9,7 @@ interface Props {
   onJump: (index: number) => void;
 }
 
-// Rows of two moves, White's and Black's, with a dot for how good each one was
+// Rows of two moves, White's and Black's, with a badge on the ones that stand out
 export default function MoveList({ game, current, onJump }: Props) {
   const { moves } = game;
   const rows = [];
@@ -34,13 +36,8 @@ export default function MoveList({ game, current, onJump }: Props) {
             }`}
             aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
           >
-            <span>{whiteMove.san}</span>
-            {whiteQuality && (
-              <span 
-                className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
-                title={whiteQuality.label}
-              />
-            )}
+            <span title={whiteQuality?.label}>{whiteMove.san}</span>
+            {whiteQuality && isNotable(whiteQuality.quality) && <QualityIcon quality={whiteQuality.quality} />}
           </button>
         ) : (
           <span className="col-span-5 px-2 text-brand-mute">...</span>
@@ -56,13 +53,8 @@ export default function MoveList({ game, current, onJump }: Props) {
             }`}
             aria-label={`Jump to move ${moveNum} black ${blackMove.san}`}
           >
-            <span>{blackMove.san}</span>
-            {blackQuality && (
-              <span 
-                className={`w-2 h-2 rounded-full shrink-0 ${blackQuality.badgeColor}`} 
-                title={blackQuality.label}
-              />
-            )}
+            <span title={blackQuality?.label}>{blackMove.san}</span>
+            {blackQuality && isNotable(blackQuality.quality) && <QualityIcon quality={blackQuality.quality} />}
           </button>
         ) : (
           <span className="col-span-5"></span>

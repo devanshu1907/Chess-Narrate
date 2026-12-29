@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { findOpening, type OpeningNames } from './openings';
+import { findOpening, mainLine, predictMoves, writeLine, type OpeningBook, type OpeningNames } from './openings';
 
 const names: OpeningNames = JSON.parse(readFileSync('public/openings.json', 'utf8'));
 
@@ -25,4 +25,51 @@ it('finds an opening reached by another move order', () => {
 
 it('has no name for a game that has not started', () => {
   expect(findOpening([], names)).toBeNull();
+});
+
+describe('predictions', () => {
+  const book: OpeningBook = { names, next: JSON.parse(readFileSync('public/opening-moves.json', 'utf8')) };
+  const after = (...moves: string[]) => {
+    const chess = new Chess();
+    moves.forEach((move) => chess.move(move));
+    return chess.fen();
+  };
+
+  it('puts the best-known replies first and says where they lead', () => {
+    const [first, second] = predictMoves(after('e4', 'e5', 'Nf3', 'Nc6'), book);
+    expect(first).toMatchObject({ san: 'Bb5', leadsTo: 'Ruy Lopez' });
+    expect(second).toMatchObject({ san: 'Bc4', leadsTo: 'Italian Game' });
+    expect(first.share).toBeGreaterThan(second.share);
+  });
+
+  it('works by another move order', () => {
+    expect(predictMoves(after('Nf3', 'Nc6', 'e4', 'e5'), book)).toEqual(predictMoves(after('e4', 'e5', 'Nf3', 'Nc6'), book));
+  });
+
+  it('stops when the game leaves the openings', () => {
+    const fen = after('a3', 'h5', 'h4', 'a6', 'Rh3');
+    expect(predictMoves(fen, book)).toEqual([]);
+    expect(mainLine(fen, book)).toEqual({ moves: [], name: null });
+  });
+
+  it('leaves out an en passant capture that is not possible in this game', () => {
+    const fen = after('e4', 'e6', 'e5', 'd5');
+    const forced = { names, next: { [fen.split(' ').slice(0, 3).join(' ')]: 'exd6 5 d4 3' } };
+    expect(predictMoves(fen, forced).map(({ san }) => san)).toEqual(['exd6', 'd4']);
+    expect(predictMoves(fen.replace(/ d6 /, ' - '), forced)).toMatchObject([{ san: 'd4', share: 100 }]);
+  });
+
+  it('writes a line from either side', () => {
+    expect(writeLine(after('e4', 'e5'), ['Nf3', 'Nc6', 'Bb5'])).toBe('2.Nf3 Nc6 3.Bb5');
+    expect(writeLine(after('e4'), ['e5', 'Nf3'])).toBe('1...e5 2.Nf3');
+  });
+
+  it('only predicts legal moves, everywhere in the list', () => {
+    for (const [key, line] of Object.entries(book.next)) {
+      const legal = new Set(new Chess(`${key} - 0 1`).moves());
+      const illegal = line.split(' ').filter((san, i) => i % 2 === 0 && !legal.has(san));
+      // En passant isn't part of the key, so those captures are the one exception
+      expect(illegal.filter((san) => !/^[a-h]x[a-h][36]$/.test(san)), key).toEqual([]);
+    }
+  });
 });

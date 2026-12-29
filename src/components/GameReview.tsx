@@ -3,6 +3,7 @@ import { turningPoint as findTurningPoint } from '../lib/beats';
 import { countQualities, isWhiteMoveIn, labelIn } from '../lib/gameMoves';
 import { askGemini } from '../lib/gemini';
 import { gradeMove, type GradedGame, type GradedMove } from '../lib/grade';
+import QualityIcon from './QualityIcon';
 import type { Personality } from '../data/narratorLines';
 
 interface Props {
@@ -88,7 +89,7 @@ export default function GameReview({
   const blackAccuracy = accuracy.black === null ? 'n/a' : `${accuracy.black}%`;
 
   // Filter key moments (Brilliants, Blunders, Mistakes)
-  const keyMoments: { idx: number; move: GradedMove; qualityInfo: any }[] = [];
+  const keyMoments: { idx: number; move: GradedMove; qualityInfo: NonNullable<ReturnType<typeof gradeMove>> }[] = [];
   moves.forEach((move, idx) => {
     const qualityInfo = gradeMove(idx, game);
     if (qualityInfo && (qualityInfo.quality === 'brilliant' || qualityInfo.quality === 'blunder' || qualityInfo.quality === 'mistake')) {
@@ -207,12 +208,9 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                       : 'border-brand-hairline bg-brand-canvas text-brand-body hover:text-brand-ink'
                   }`}
                 >
-                  <span>{qualityInfo.icon}</span>
+                  <QualityIcon quality={qualityInfo.quality} />
                   <span className="font-semibold text-brand-ink">
                     {labelIn(game, idx)}
-                  </span>
-                  <span className={`text-[10px] lowercase ${qualityInfo.colorClass}`}>
-                    ({qualityInfo.label})
                   </span>
                 </button>
               );
