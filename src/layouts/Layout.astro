@@ -93,9 +93,16 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 			function gtag(){dataLayer.push(arguments);}
 			gtag('js', new Date());
 
-			// A shared game's address holds its moves and the players' names, and a recording's opens it, so only the part before that is sent
+			// A shared game's address holds its moves and the players' names, and a recording's opens it, so only the part before that is sent.
+			// The words that say where a link was posted may stay, but only these, because anyone can change an address.
+			const tags = {
+				utm_source: ['reddit', 'discord', 'club', 'coach', 'streamer', 'youtube', 'x', 'facebook', 'whatsapp'],
+				utm_medium: ['post', 'chat', 'message', 'video'],
+			};
+			const asked = new URLSearchParams(location.search);
+			const kept = Object.keys(tags).filter((tag) => tags[tag].includes(asked.get(tag))).map((tag) => tag + '=' + asked.get(tag));
 			const shared = location.pathname.match(/^\/[gv](?=\/|$)/);
-			gtag('config', 'G-W17ZH9SVK0', shared ? { page_location: location.origin + shared[0] + '/' } : {});
+			gtag('config', 'G-W17ZH9SVK0', shared ? { page_location: location.origin + shared[0] + '/' + (kept.length ? '?' + kept.join('&') : '') } : {});
 		</script>
 		<script>
 			import { watchPage } from '../lib/events';
