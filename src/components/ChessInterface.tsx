@@ -5,11 +5,10 @@ import { speakTextWithGemini, stopGeminiAudio, getBestLocalVoice } from '../util
 import { playSound, soundFor, unlockSoundsOnTap } from '../lib/sounds';
 import { useBoardKeys } from '../lib/keys';
 import { flushSync } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { animate } from 'animejs';
-import { gameAccuracy } from '../lib/accuracy';
 import { turningPoint } from '../lib/beats';
-import { betterMove, gradeMove, isWhiteToMove, winChance } from '../lib/grade';
+import { isWhiteMoveIn, moveNumberIn } from '../lib/gameMoves';
+import { generateGeminiCommentary } from '../lib/gemini';
+import { betterMove, gradeMove, winChance } from '../lib/grade';
 import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
 import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
@@ -23,8 +22,14 @@ import WelcomeBack from './WelcomeBack';
 import GameImport from './GameImport';
 import PlayerBar from './PlayerBar';
 import PromotionPicker from './PromotionPicker';
-import LookPicker from './LookPicker';
 import Showcase from './Showcase';
+import ScoreBar from './ScoreBar';
+import NarratorBox from './NarratorBox';
+import WinningChances from './WinningChances';
+import MoveList from './MoveList';
+import GameStatistics from './GameStatistics';
+import GameReview from './GameReview';
+import SettingsPanel from './SettingsPanel';
 import { savedChoice, saveChoice, useLook } from '../lib/look';
 import { gameKey, loadAnalysis, saveAnalysis } from '../lib/cache';
 import { findOpening, loadOpenings, type OpeningNames } from '../lib/openings';
@@ -33,7 +38,7 @@ import { NO_ANSWER, openEngine } from '../lib/engine';
 import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from '../lib/showcase';
 import { hushLines } from '../lib/cloudVoices';
 import { hush, unlockVoices } from '../lib/voices';
-import { DRAW, GREETING, READY, RESIGNED, type CommentQuality, type Personality } from '../data/narratorLines';
+import { DRAW, GREETING, READY, RESIGNED, type Personality } from '../data/narratorLines';
 import { commentOn } from '../lib/narrator';
 import { sayRecorded, skipRecording } from '../lib/recordings';
 import type { BeatGame } from '../lib/beats';
@@ -189,7 +194,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const autoplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const aiWorkerRef = useRef<Worker | null>(null);
-  const chartPathRef = useRef<SVGPathElement>(null);
   const evaluatingFenRef = useRef<string | null>(null);
   const evaluatingDepthRef = useRef(0);
   const evaluatingLinesRef = useRef(1);
@@ -488,14 +492,9 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     }
   };
 
-  // Who played a move, and its number, come from the position before it: a game can start with
-  // Black to move, or at any move number, so counting moves from the start gets both wrong.
-  const fenBefore = (index: number) => (index <= 0 ? loadedFenStart : moves[index - 1].fen);
-  const isWhiteMove = (index: number) => isWhiteToMove(fenBefore(index));
-  const getMoveNumber = (index: number) => parseInt(fenBefore(index).split(' ')[5]) || 1;
-
-  // "12.Nf3" for White, "12...Nf6" for Black
-  const getMoveLabel = (index: number) => `${getMoveNumber(index)}${isWhiteMove(index) ? '.' : '...'}${moves[index].san}`;
+  const line = { startFen: loadedFenStart, moves };
+  const isWhiteMove = (index: number) => isWhiteMoveIn(line, index);
+  const getMoveNumber = (index: number) => moveNumberIn(line, index);
 
   // The moves as text, like "1. e4 e5 2. Nf3"
   const getMovesText = () => moves.map((m, i) => {
@@ -763,36 +762,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
     return () => clearInterval(interval);
   }, [narratorText]);
-
-  // The graph shows White's winning chances: the top edge is a win for White, the bottom one for Black
-  const chartWidth = 500;
-  const chartHeight = 120;
-  const chartPadding = 15;
-  const chartPoints = [loadedFenStart, ...moves.map(m => m.fen)].map((fen, i) => {
-    const score = evalCache[fen];
-    const chance = score === undefined ? null : winChance(score);
-    return {
-      index: i - 1,
-      chance,
-      x: chartPadding + i * ((chartWidth - chartPadding * 2) / Math.max(1, moves.length)),
-      y: chartPadding + (1 - (chance ?? 50) / 100) * (chartHeight - chartPadding * 2), // level until it has a score
-    };
-  });
-  const chartPathD = moves.length === 0 ? '' : chartPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ');
-
-  // Slide the line to its new scores. Only this effect sets the path, and a newer score stops the slide in progress,
-  // so the line always ends on its dots. With a different number of moves there is nothing to slide between.
-  useEffect(() => {
-    const path = chartPathRef.current;
-    if (!path) return;
-    const shown = path.getAttribute('d') ?? '';
-    if (shown.split('L').length !== chartPathD.split('L').length) {
-      path.setAttribute('d', chartPathD);
-      return;
-    }
-    const slide = animate(path, { d: [shown, chartPathD], ease: 'outQuad', duration: 350 });
-    return () => { slide.cancel(); };
-  }, [chartPathD]);
 
   // Whichever voice is speaking
   const stopSpeaking = () => {
@@ -1264,31 +1233,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const getMoveQualityInfo = (index: number) => gradeMove(index, gradedGame);
   const better = isBeforeTry ? null : betterMove(currentMoveIndex, gradedGame);
 
-  // Helper to calculate summary statistics for white and black
-  const calculateStats = () => {
-    const whiteStats = { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, interesting: 0, dubious: 0, mistake: 0, blunder: 0, only_move: 0, unclear: 0 };
-    const blackStats = { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, interesting: 0, dubious: 0, mistake: 0, blunder: 0, only_move: 0, unclear: 0 };
-    
-    moves.forEach((move, idx) => {
-      const isWhite = isWhiteMove(idx);
-      const stats = isWhite ? whiteStats : blackStats;
-      
-      const qualityInfo = getMoveQualityInfo(idx);
-      if (qualityInfo) {
-        const q = qualityInfo.quality;
-        if (q in stats) {
-          stats[q as keyof typeof stats]++;
-        } else {
-          stats.good++;
-        }
-      } else {
-        stats.good++;
-      }
-    });
-    
-    return { whiteStats, blackStats };
-  };
-
   // Check if all moves in the game have been evaluated
   const isGameFullyEvaluated = () => {
     if (moves.length === 0) return false;
@@ -1307,217 +1251,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       if (evalCache[m.fen] !== undefined) count++;
     });
     return count;
-  };
-
-  // Find the turning point of the game (the error that gave up the most winning chances)
-  const getTurningPoint = () => {
-    const worst = turningPoint(gradedGame);
-    if (!worst) return { idx: -1, player: '', drop: 0 };
-    return { idx: worst.index, player: isWhiteMove(worst.index) ? 'White' : 'Black', drop: worst.lost };
-  };
-
-  // Offline local fallback report card summary builder
-  const generateLocalReportCard = (
-    whiteAccuracy: string,
-    blackAccuracy: string,
-    whiteStats: any,
-    blackStats: any,
-    personality: string
-  ) => {
-    const turningPoint = getTurningPoint();
-    let turningText = '';
-    if (turningPoint.idx !== -1) {
-      const moveStr = getMoveLabel(turningPoint.idx);
-      turningText = `The critical turning point was on move ${moveStr}, where ${turningPoint.player}'s winning chances fell by ${Math.round(turningPoint.drop)} points out of 100.`;
-    }
-
-    let intro = '';
-    let comparison = '';
-    let advice = '';
-
-    if (personality === 'pirate') {
-      intro = `Ahoy! A fine battle on the high seas! White fought with an accuracy of ${whiteAccuracy}, while Black sailed with ${blackAccuracy}.`;
-      if (turningText) {
-        comparison = ` Shiver me timbers! ${turningText} This is where the crew walked the plank!`;
-      }
-      advice = ` Keep yer eyes on the horizon and guard yer treasure next time, ye scallywags!`;
-    } else if (personality === 'sarcastic') {
-      intro = `Well, that was certainly a game of chess. White played with ${whiteAccuracy} accuracy, and Black managed ${blackAccuracy}.`;
-      if (turningText) {
-        comparison = ` ${turningText} Stockfish wept. A truly historic donation of material.`;
-      } else {
-        comparison = ` Surprisingly, neither side blundered into oblivion. A miracle.`;
-      }
-      advice = ` Perhaps both of you should practice against a brick wall. It might make fewer mistakes.`;
-    } else if (personality === 'grandmaster') {
-      intro = `The match concluded with White showing an accuracy of ${whiteAccuracy}, compared to Black's ${blackAccuracy}.`;
-      if (turningText) {
-        comparison = ` Positional balance collapsed under pressure. ${turningText} This tactical error determined the outcome.`;
-      }
-      advice = ` Refine your opening setups and focus on calculating forcing lines.`;
-    } else {
-      intro = `What a fantastic game! White's accuracy was ${whiteAccuracy}, and Black's was ${blackAccuracy}.`;
-      if (turningText) {
-        comparison = ` ${turningText} Don't worry, mistakes are the best way to learn!`;
-      }
-      advice = ` Focus on keeping your pieces defended and look out for forks. Keep practicing!`;
-    }
-
-    return `${intro}${comparison}${advice}`;
-  };
-
-  // Render the post-game review panel
-  const renderGameReview = () => {
-    const { whiteStats, blackStats } = calculateStats();
-    const accuracy = gameAccuracy([loadedFenStart, ...moves.map(m => m.fen)], evalCache);
-    // A side that never moved has no accuracy
-    const whiteAccuracy = accuracy.white === null ? 'n/a' : `${accuracy.white}%`;
-    const blackAccuracy = accuracy.black === null ? 'n/a' : `${accuracy.black}%`;
-
-    // Filter key moments (Brilliants, Blunders, Mistakes)
-    const keyMoments: { idx: number; move: MoveItem; qualityInfo: any }[] = [];
-    moves.forEach((move, idx) => {
-      const qualityInfo = getMoveQualityInfo(idx);
-      if (qualityInfo && (qualityInfo.quality === 'brilliant' || qualityInfo.quality === 'blunder' || qualityInfo.quality === 'mistake')) {
-        keyMoments.push({ idx, move, qualityInfo });
-      }
-    });
-
-    const handleGenerateReview = async () => {
-      setIsGeneratingReview(true);
-      try {
-        let review = '';
-        if (useGemini && geminiApiKey.trim()) {
-          const turningPoint = getTurningPoint();
-          let turningPointText = '';
-          if (turningPoint.idx !== -1) {
-            const moveStr = getMoveLabel(turningPoint.idx);
-            turningPointText = `The critical turning point occurred on move ${moveStr} when ${turningPoint.player} made an error that cut their winning chances by ${Math.round(turningPoint.drop)} points out of 100.`;
-          }
-
-          const pgnString = getMovesText();
-
-          const prompt = `You are a professional, witty chess coach and analyst. Write a post-game "report card" summary for this chess match in the voice of a ${narratorPersonality} chess commentator.
-Here are the game details:
-Moves played: ${pgnString}
-White Accuracy: ${whiteAccuracy}
-Black Accuracy: ${blackAccuracy}
-White Move Breakdown: Brilliants: ${whiteStats.brilliant}, Bests: ${whiteStats.best}, Excellents: ${whiteStats.excellent}, Goods: ${whiteStats.good}, Books: ${whiteStats.book}, Mistakes: ${whiteStats.mistake}, Blunders: ${whiteStats.blunder}
-Black Move Breakdown: Brilliants: ${blackStats.brilliant}, Bests: ${blackStats.best}, Excellents: ${blackStats.excellent}, Goods: ${blackStats.good}, Books: ${blackStats.book}, Mistakes: ${blackStats.mistake}, Blunders: ${blackStats.blunder}
-${turningPointText}
-
-Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus on the overall narrative of the game, how the players started, the critical turning point, and what they need to work on. Speak directly to the players or the reader. Keep the tone highly customized to your ${narratorPersonality} personality (e.g. dry sarcastic jabs for sarcastic, pirate lingo for pirate, supportive advice for supportive, and strict academic positional analysis for grandmaster). Do not include FEN coordinates or raw score change numbers.`;
-
-          review = await askGemini(prompt, geminiApiKey, 1000);
-        } else {
-          review = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
-        }
-        setGameReviewText(review);
-      } catch (err: any) {
-        console.error("Game Review API Error:", err);
-        const fallback = generateLocalReportCard(whiteAccuracy, blackAccuracy, whiteStats, blackStats, narratorPersonality);
-        setGameReviewText(`[Gemini Error: ${err.message}]. Fallback:\n\n${fallback}`);
-      } finally {
-        setIsGeneratingReview(false);
-      }
-    };
-
-    return (
-      <div className="flex flex-col gap-5 flex-grow animate-fadeIn">
-        {/* 1. Accuracy Panels */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
-            <span className="text-[10px] font-mono uppercase text-brand-body">White Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{whiteAccuracy}</span>
-          </div>
-
-          <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas shadow-lvl2 text-center flex flex-col gap-1">
-            <span className="text-[10px] font-mono uppercase text-brand-body">Black Accuracy</span>
-            <span className="text-3xl font-sans font-semibold text-brand-ink">{blackAccuracy}</span>
-          </div>
-        </div>
-
-        {/* 2. AI Coach Review Summary */}
-        <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas-soft2 flex flex-col gap-3">
-          <div className="flex justify-between items-center select-none">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink">
-              AI Coach Report Card
-            </h3>
-            {gameReviewText && (
-              <button
-                onClick={() => speakText(gameReviewText)}
-                className="p-1.5 rounded-sm border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 text-brand-body hover:text-brand-ink transition-colors cursor-pointer"
-                title="Listen to summary"
-                aria-label="Listen to report card summary"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z"></path>
-                </svg>
-              </button>
-            )}
-          </div>
-
-          {gameReviewText ? (
-            <p className="text-xs font-sans text-brand-body leading-relaxed whitespace-pre-line animate-fadeIn">
-              {gameReviewText}
-            </p>
-          ) : (
-            <div className="py-4 text-center">
-              <p className="text-xs text-brand-body mb-3">
-                Get a personalized tactical breakdown of your match.
-              </p>
-              <button
-                onClick={handleGenerateReview}
-                disabled={isGeneratingReview || toRefine.length > 0} // the accuracy can still move a lot until the deep pass ends
-                className="px-4 py-2 rounded-pill text-xs font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer shadow-lvl2"
-              >
-                {isGeneratingReview ? 'Analyzing Game Narrative...' : toRefine.length > 0 ? 'Checking the scores...' : 'Generate Game Review'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* 3. Key Moments Navigation */}
-        <div className="flex-grow">
-          <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink mb-3 select-none">
-            Key Moments ({keyMoments.length})
-          </h3>
-          {keyMoments.length > 0 ? (
-            <div className="flex flex-wrap gap-2 max-h-[160px] overflow-y-auto pr-1">
-              {keyMoments.map(({ idx, move, qualityInfo }) => {
-                const isSelected = idx === currentMoveIndex;
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => {
-                      setCurrentMoveIndex(idx);
-                      setPositionFen(move.fen);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-sm text-xs font-mono transition-all border flex items-center gap-1.5 cursor-pointer shadow-lvl1 hover:shadow-lvl2 ${
-                      isSelected
-                        ? 'border-brand-accent bg-brand-accent/5 text-brand-ink ring-1 ring-brand-accent'
-                        : 'border-brand-hairline bg-brand-canvas text-brand-body hover:text-brand-ink'
-                    }`}
-                  >
-                    <span>{qualityInfo.icon}</span>
-                    <span className="font-semibold text-brand-ink">
-                      {getMoveLabel(idx)}
-                    </span>
-                    <span className={`text-[10px] lowercase ${qualityInfo.colorClass}`}>
-                      ({qualityInfo.label})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs font-mono text-brand-mute italic py-2">
-              No major blunders or mistakes detected. An exceptionally clean game!
-            </p>
-          )}
-        </div>
-      </div>
-    );
   };
 
   // If moves were tried out since, the result no longer belongs to the game on the board
@@ -1653,270 +1386,6 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     return { ...styles, ...selected };
   };
 
-  // Render the winning chances graph, with a mark on the move that changed the game
-  const renderEvalChart = () => {
-    if (moves.length === 0) return null;
-
-    const width = chartWidth;
-    const height = chartHeight;
-    const padding = chartPadding;
-    const turningIdx = getTurningPoint().idx;
-    const turning = turningIdx === -1 ? null : { ...chartPoints[turningIdx + 1], quality: getMoveQualityInfo(turningIdx)! };
-    const turningPercent = turning ? (turning.x / width) * 100 : 0;
-
-    return (
-      <div className="mt-4 bg-brand-canvas border border-brand-hairline rounded-md p-4 shadow-lvl2 w-full max-w-[500px]">
-        <div className="text-xs font-mono font-bold text-brand-ink mb-3 flex justify-between items-center select-none">
-          <span>Winning Chances</span>
-          <span className="text-[10px] text-brand-body font-normal">Click point to jump to move</span>
-        </div>
-        {turning && (
-          <button
-            onClick={() => jumpToMove(turning.index)}
-            // Shifted by as much as it is moved along, so it covers the line below it and never leaves the box
-            style={{ left: `${turningPercent}%`, transform: `translateX(-${turningPercent}%)` }}
-            className="relative flex items-center gap-1.5 h-7 max-sm:h-11 px-2 rounded-sm border border-brand-hairline-strong bg-brand-canvas hover:bg-brand-canvas-soft2 text-[11px] font-mono text-brand-ink whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
-          >
-            <span aria-hidden="true" className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white ${turning.quality.badgeColor}`}>
-              {turning.quality.icon}
-            </span>
-            Turning point: {getMoveLabel(turning.index)}
-          </button>
-        )}
-        <div className="relative w-full">
-          <svg className="block w-full h-auto overflow-visible" viewBox={`0 0 ${width} ${height}`}>
-            {/* Midline (even chances) */}
-            <line 
-              x1={padding} 
-              y1={height / 2} 
-              x2={width - padding} 
-              y2={height / 2} 
-              stroke="var(--color-brand-hairline-strong)" 
-              strokeDasharray="2 3"
-              strokeWidth="1"
-              opacity="0.4"
-            />
-            
-            {/* Advantage labels */}
-            <text x={padding + 5} y={padding + 8} className="text-[8px] font-mono fill-brand-body" opacity="0.6">White wins</text>
-            <text x={padding + 5} y={height - padding + 5} className="text-[8px] font-mono fill-brand-body" opacity="0.6">Black wins</text>
-            
-            {/* Main Line path (Animated via Anime.js) */}
-            {chartPathD && (
-              <path 
-                ref={chartPathRef}
-                fill="none" 
-                stroke="var(--color-brand-accent)" 
-                strokeWidth="2.5" 
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
-            
-            {/* Turning point: a line down from its label, and a ring around its dot */}
-            {turning && (
-              <g data-turning-point stroke="var(--color-brand-ink)" fill="none" pointerEvents="none">
-                <line x1={turning.x} y1={0} x2={turning.x} y2={turning.y - 9} strokeWidth="1.5" />
-                <circle cx={turning.x} cy={turning.y} r={9} strokeWidth="1.5" />
-              </g>
-            )}
-
-            {/* Clickable node points */}
-            {chartPoints.map((pt, i) => {
-              const isActive = currentMoveIndex === pt.index;
-              return (
-                <g key={i} className="group cursor-pointer" onClick={() => jumpToMove(pt.index)}>
-                  {isActive ? (
-                    <motion.circle 
-                      cx={pt.x} 
-                      cy={pt.y} 
-                      initial={{ r: 3.5 }}
-                      animate={{ r: [3.5, 6.5, 5.5] }}
-                      transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                      fill="var(--color-brand-accent)" 
-                      stroke="var(--color-brand-accent)" 
-                      strokeWidth={2}
-                    />
-                  ) : (
-                    <circle 
-                      cx={pt.x} 
-                      cy={pt.y} 
-                      r={3.5} 
-                      fill="var(--color-brand-canvas)" 
-                      stroke="var(--color-brand-accent)" 
-                      strokeWidth={1.5}
-                      className="transition-all hover:scale-150 duration-150"
-                    />
-                  )}
-                  <title>
-                    {pt.index === -1 ? 'Start' : `Move ${getMoveNumber(pt.index)} ${isWhiteMove(pt.index) ? 'White' : 'Black'}`} ({pt.chance === null ? 'no score yet' : `White ${Math.round(pt.chance)}%`})
-                  </title>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-      </div>
-    );
-  };
-
-  // Render moves statistics summary dashboard
-  const renderStatsSummary = () => {
-    if (moves.length === 0) return null;
-    const { whiteStats, blackStats } = calculateStats();
-    
-    const categories = [
-      { key: 'brilliant', label: 'Brilliant (!!)', colorClass: 'text-[#26c6da] font-extrabold' },
-      { key: 'best', label: 'Best Move (!)', colorClass: 'text-emerald-500 font-bold' },
-      { key: 'excellent', label: 'Excellent (★)', colorClass: 'text-[#66bb6a] font-bold' },
-      { key: 'good', label: 'Good Move (!)', colorClass: 'text-emerald-600 font-medium' },
-      { key: 'book', label: 'Book Move (📖)', colorClass: 'text-[#8b5a2b]' },
-      { key: 'only_move', label: 'Only Move (□)', colorClass: 'text-slate-400 font-semibold' },
-      { key: 'unclear', label: 'Unclear Position (∞)', colorClass: 'text-[#78909c]' },
-      { key: 'interesting', label: 'Interesting (!?)', colorClass: 'text-[#ec407a]' },
-      { key: 'dubious', label: 'Inaccuracy (?!)', colorClass: 'text-[#ab47bc]' },
-      { key: 'mistake', label: 'Mistake (?)', colorClass: 'text-amber-500' },
-      { key: 'blunder', label: 'Blunder (??)', colorClass: 'text-red-500 font-bold' },
-    ];
-    
-    return (
-      <div className="mt-4 pt-4 border-t border-brand-hairline">
-        <h3 className="text-xs font-mono font-bold text-brand-ink mb-3 uppercase tracking-wider select-none">
-          Game Statistics
-        </h3>
-        <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono items-center">
-          <div className="text-left font-semibold text-brand-ink pl-1">White</div>
-          <div className="text-brand-body text-[10px] uppercase">Category</div>
-          <div className="text-right font-semibold text-brand-ink pr-1">Black</div>
-          
-          {categories.map(({ key, label, colorClass }) => (
-            <React.Fragment key={key}>
-              <div className={`text-left pl-1 ${colorClass}`}>
-                {whiteStats[key as keyof typeof whiteStats]}
-              </div>
-              <div className="text-brand-body text-[10px]">{label}</div>
-              <div className={`text-right pr-1 ${colorClass}`}>
-                {blackStats[key as keyof typeof blackStats]}
-              </div>
-            </React.Fragment>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  // Format move list in rows of 2 (White, Black) with badges
-  const renderMoveList = () => {
-    const rows = [];
-    // If Black moves first, the first row has no White move
-    for (let i = isWhiteMove(0) ? 0 : -1; i < moves.length; i += 2) {
-      const moveNum = getMoveNumber(Math.max(i, 0));
-      const whiteMove = i >= 0 ? moves[i] : null;
-      const blackMove = moves[i + 1];
-
-      const whiteQuality = getMoveQualityInfo(i);
-      const blackQuality = getMoveQualityInfo(i + 1);
-
-      rows.push(
-        <div key={moveNum} className="grid grid-cols-12 gap-2 py-1.5 px-3 border-b border-brand-hairline hover:bg-brand-canvas-soft2/50 text-sm font-mono items-center">
-          <span className="col-span-2 text-brand-body text-xs">{moveNum}.</span>
-          
-          {whiteMove ? (
-            <button
-              onClick={() => jumpToMove(i)}
-              className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
-                currentMoveIndex === i 
-                  ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
-                  : 'text-brand-ink hover:bg-brand-canvas-soft2'
-              }`}
-              aria-label={`Jump to move ${moveNum} white ${whiteMove.san}`}
-            >
-              <span>{whiteMove.san}</span>
-              {whiteQuality && (
-                <span 
-                  className={`w-2 h-2 rounded-full shrink-0 ${whiteQuality.badgeColor}`} 
-                  title={whiteQuality.label}
-                />
-              )}
-            </button>
-          ) : (
-            <span className="col-span-5 px-2 text-brand-mute">...</span>
-          )}
-
-          {blackMove ? (
-            <button
-              onClick={() => jumpToMove(i + 1)}
-              className={`col-span-5 text-left py-0.5 px-2 rounded-sm transition-colors flex items-center justify-between gap-1.5 focus-visible:ring-1 focus-visible:ring-brand-accent ${
-                currentMoveIndex === i + 1 
-                  ? 'bg-brand-accent/10 text-brand-accent font-semibold border border-brand-accent/30' 
-                  : 'text-brand-ink hover:bg-brand-canvas-soft2'
-              }`}
-              aria-label={`Jump to move ${moveNum} black ${blackMove.san}`}
-            >
-              <span>{blackMove.san}</span>
-              {blackQuality && (
-                <span 
-                  className={`w-2 h-2 rounded-full shrink-0 ${blackQuality.badgeColor}`} 
-                  title={blackQuality.label}
-                />
-              )}
-            </button>
-          ) : (
-            <span className="col-span-5"></span>
-          )}
-        </div>
-      );
-    }
-
-    if (moves.length === 0) {
-      return (
-        <div className="flex flex-col items-center justify-center h-full p-6 text-center select-none">
-          <p className="text-brand-body font-sans text-sm mb-1.5">No moves to display.</p>
-          <p className="text-[11px] text-brand-mute font-mono">Paste PGN to analyze a full game, or move pieces manually.</p>
-        </div>
-      );
-    }
-
-    return <div className="divide-y divide-brand-hairline overflow-y-auto max-h-[340px] pr-1">{rows}</div>;
-  };
-
-  // Calculate height and stats for the vertical evaluation bar
-  const getEvaluationBarStats = () => {
-    const activeFen = currentMoveIndex === -1 ? loadedFenStart : (moves[currentMoveIndex]?.fen || loadedFenStart);
-    const scoreVal = evalCache[activeFen] ?? (activeFen === SAMPLE_FEN ? START_SCORE : undefined);
-    
-    if (scoreVal === undefined) {
-      return {
-        percent: 50,
-        displayEval: '...'
-      };
-    }
-
-    // Centipawn to pawns. Cap at +/- 8 pawns
-    let pawnScore = scoreVal / 100;
-    
-    // Check if score represents mate
-    const isMateVal = Math.abs(scoreVal) >= 8000;
-    let displayEval = '';
-    
-    if (isMateVal) {
-      const movesToMate = Math.round((10000 - Math.abs(scoreVal)) / 100);
-      displayEval = `M${movesToMate}`;
-      pawnScore = scoreVal > 0 ? 8 : -8;
-    } else {
-      displayEval = pawnScore > 0 ? `+${pawnScore.toFixed(1)}` : pawnScore.toFixed(1);
-    }
-
-    // Map -8 to +8 pawns onto 5% to 95% evaluation bar height
-    let percent = 50 + (pawnScore / 8) * 45;
-    percent = Math.max(5, Math.min(95, percent));
-
-    return {
-      percent,
-      displayEval
-    };
-  };
-
   // Define CustomSquareRenderer to render evaluation badges/icons directly on the board
   const CustomSquareRenderer = React.useCallback(({ piece, square, children }: any) => {
     const currentMove = (currentMoveIndex !== -1 && moves[currentMoveIndex]) ? moves[currentMoveIndex] : null;
@@ -1966,118 +1435,14 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
   };
   const { percent: pgnEvalPercent, evaluated: pgnEvalEvaluated, total: pgnEvalTotal } = getEvaluationProgress();
 
-  const { percent: evalPercent, displayEval } = getEvaluationBarStats();
+  const activeFen = currentMoveIndex === -1 ? loadedFenStart : (moves[currentMoveIndex]?.fen || loadedFenStart);
+  const scoreVal = evalCache[activeFen] ?? (activeFen === SAMPLE_FEN ? START_SCORE : undefined);
   const refineCount = toRefine.length + toCompare.length;
 
-  // Helper to render the Narrator Box in a responsive layout
-  const renderNarratorBox = (displayClass: string) => {
-    return (
-      <div className={`bg-brand-canvas border border-brand-hairline rounded-md p-5 sm:p-6 shadow-lvl3 relative overflow-hidden flex flex-col gap-4 w-full ${displayClass}`}>
-        {/* Header */}
-        <div className="flex justify-between items-center border-b border-brand-hairline pb-3 select-none">
-          <div className="flex items-center gap-2">
-            <div className="relative flex h-2 w-2">
-              <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${isPlayingAudio ? 'animate-ping bg-emerald-400' : 'bg-brand-accent'}`}></span>
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${isPlayingAudio ? 'bg-emerald-500' : 'bg-brand-accent'}`}></span>
-            </div>
-            <h2 className="text-xs font-mono tracking-wider uppercase text-brand-ink font-bold">
-              Narrator Panel
-            </h2>
-          </div>
-          
-          {/* Audio narration toggle */}
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] font-mono text-brand-body cursor-pointer flex items-center gap-1 select-none">
-              <input 
-                type="checkbox" 
-                checked={autoSpeak} 
-                onChange={(e) => setAutoSpeak(e.target.checked)} 
-                className="rounded-xs border-brand-hairline accent-brand-primary w-3.5 h-3.5"
-              />
-              Auto-Speak
-            </label>
-
-            <button
-              onClick={() => {
-                if (isPlayingAudio) {
-                  stopSpeaking();
-                } else {
-                  speakText(narratorText);
-                }
-              }}
-              className={`p-1.5 rounded-sm border transition-colors focus-visible:ring-1 focus-visible:ring-brand-accent ${
-                isPlayingAudio 
-                  ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' 
-                  : 'border-brand-hairline text-brand-ink hover:bg-brand-canvas-soft2'
-              }`}
-              title="Speak Narration"
-              aria-label="Toggle narration speech"
-            >
-              {isPlayingAudio ? (
-                <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
-                </svg>
-              ) : (
-                <svg aria-hidden="true" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
-                </svg>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Narration critique display */}
-        <div className="min-h-[120px] sm:min-h-[96px] flex items-start gap-3">
-          {/* Avatar icon */}
-          <div className="w-10 h-10 rounded-sm bg-brand-primary border border-brand-hairline flex items-center justify-center shrink-0 text-brand-on-primary shadow-inner select-none font-bold uppercase">
-            {narratorPersonality.charAt(0)}
-          </div>
-
-          {/* Typewritten comment text */}
-          <div className="flex-grow">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={narratorText}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-              >
-                <p className="text-sm text-brand-ink leading-relaxed font-sans min-h-[80px] sm:min-h-[56px]">
-                  {displayedNarration}
-                  <span className="inline-block w-1.5 h-3 bg-brand-accent ml-0.5 animate-pulse" />
-                </p>
-              </motion.div>
-            </AnimatePresence>
-            
-            {/* Dynamic move rating sub-label */}
-            {currentMoveIndex !== -1 && !isBeforeTry && getMoveQualityInfo(currentMoveIndex) && (
-              <div className="mt-2 text-xs font-mono flex items-center gap-1.5 select-none">
-                <span className={getMoveQualityInfo(currentMoveIndex)!.colorClass}>
-                  {getMoveQualityInfo(currentMoveIndex)!.label}
-                </span>
-                <span className="text-brand-body">
-                  (Eval change: {getMoveQualityInfo(currentMoveIndex)!.change > 0 ? '+' : ''}
-                  {getMoveQualityInfo(currentMoveIndex)!.change.toFixed(2)})
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Soundwave animation when playing audio */}
-        {isPlayingAudio && (
-          <div className="flex justify-center items-end gap-[3px] h-6 bg-emerald-500/10 border border-emerald-500/20 rounded-sm p-1">
-            <span className="w-[3px] h-3 bg-emerald-500 rounded-pill animate-bounce" style={{ animationDelay: '0.1s' }} />
-            <span className="w-[3px] h-5 bg-emerald-400 rounded-pill animate-bounce" style={{ animationDelay: '0.2s' }} />
-            <span className="w-[3px] h-2 bg-emerald-500 rounded-pill animate-bounce" style={{ animationDelay: '0.3s' }} />
-            <span className="w-[3px] h-4 bg-emerald-400 rounded-pill animate-bounce" style={{ animationDelay: '0.4s' }} />
-            <span className="w-[3px] h-1 bg-emerald-500 rounded-pill animate-bounce" style={{ animationDelay: '0.5s' }} />
-          </div>
-        )}
-      </div>
-    );
+  const narrator = {
+    personality: narratorPersonality, text: narratorText, typedText: displayedNarration, isSpeaking: isPlayingAudio, autoSpeak,
+    verdict: currentMoveIndex !== -1 && !isBeforeTry ? getMoveQualityInfo(currentMoveIndex) : null,
+    onAutoSpeak: setAutoSpeak, onSpeak: speakText, onStop: stopSpeaking,
   };
 
   // Name, rating, score and clock for one side. The score only shows while the moves are still the ones that were played.
@@ -2243,24 +1608,8 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           {/* Chessboard & Eval Bar Container: edge to edge on phones, with the bar lying flat above the board */}
           <div className="flex max-sm:flex-col sm:gap-4 items-stretch w-full max-w-[500px] h-auto max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
             
-            {/* Evaluation Bar: fixed colours, because white always means White in both themes */}
-            <div className="max-sm:h-3 sm:w-5 md:w-6 shrink-0 relative sm:rounded-md bg-[#262626] sm:border border-brand-hairline overflow-hidden select-none shadow-lvl1">
-              {/* White advantage fill: grows up from the bottom, or from the left on phones */}
-              <motion.div 
-                className="absolute bottom-0 left-0 bg-[#f4f4f4] max-sm:h-full max-sm:w-(--white-share) sm:w-full sm:h-(--white-share)"
-                initial={false}
-                animate={{ '--white-share': `${evalPercent}%` } as any}
-                transition={{ type: 'spring', stiffness: 85, damping: 16 }}
-              />
-              {/* Numeric Evaluation text overlay */}
-              <div className="absolute max-sm:left-2 max-sm:inset-y-0 max-sm:leading-3 sm:inset-x-0 sm:top-3 text-center text-[9px] font-mono font-bold z-10 mix-blend-difference text-[#f4f4f4] select-none">
-                {displayEval}
-              </div>
-              
-              {/* Soft division line at the halfway mark */}
-              <div className="absolute max-sm:inset-y-0 max-sm:left-1/2 max-sm:w-px sm:inset-x-0 sm:top-1/2 sm:h-px bg-brand-hairline-strong/40 z-5" />
-            </div>
-   
+            <ScoreBar scoreVal={scoreVal} />
+
             {/* Chessboard container */}
             <div 
               className="flex-grow sm:rounded-md overflow-hidden sm:border border-brand-hairline bg-brand-canvas shadow-lvl2 sm:p-2 flex items-center justify-center relative"
@@ -2557,10 +1906,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
         </>)}
 
         {/* AI Narrator Box for Mobile Viewports */}
-        {renderNarratorBox('flex lg:hidden mt-4')}
+        <NarratorBox className="flex lg:hidden mt-4" {...narrator} />
  
         {/* Winning chances graph */}
-        {renderEvalChart()}
+        {moves.length > 0 && <WinningChances game={gradedGame} current={currentMoveIndex} onJump={jumpToMove} />}
         </>}
       </div>
 
@@ -2637,7 +1986,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       <div className={`lg:col-span-5 flex flex-col gap-6 w-full min-w-0 ${isBoxFirst ? 'max-lg:contents' : ''}`}>
         
         {/* AI NARRATOR BOX (Desktop) */}
-        {renderNarratorBox('hidden lg:flex')}
+        <NarratorBox className="hidden lg:flex" {...narrator} />
  
         {/* INPUT POSITION / PGN CARD */}
         <div className={`bg-brand-canvas border border-brand-hairline rounded-md p-6 shadow-lvl2 relative min-w-0 ${isBoxFirst ? 'max-lg:order-first' : ''}`}>
@@ -2656,81 +2005,20 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
             </svg>
           </button>
  
-          {/* Settings Drawer Content */}
           {isSettingsOpen && (
-            <div className="border border-brand-hairline bg-brand-canvas-soft2 rounded-md p-4 mb-4 flex flex-col gap-4 animate-fadeIn">
-              <h3 className="text-xs font-mono font-bold text-brand-ink border-b border-brand-hairline pb-1.5 select-none">
-                Settings
-              </h3>
-
-              <LookPicker look={look} />
-              
-              {/* Personality selection */}
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-mono text-brand-body select-none">Narrator Personality</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['sarcastic', 'supportive', 'grandmaster', 'pirate'] as const).map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => setNarratorPersonality(p)}
-                      className={`relative px-3 py-1.5 rounded-sm text-xs font-mono capitalize border transition-colors duration-200 select-none ${
-                        narratorPersonality === p
-                          ? 'border-brand-accent text-brand-accent font-semibold shadow-xs'
-                          : 'border-brand-hairline hover:bg-brand-canvas hover:border-brand-hairline-strong text-brand-body'
-                      }`}
-                    >
-                      {narratorPersonality === p && (
-                        <motion.div
-                          layoutId="active-personality-pill"
-                          className="absolute inset-0 bg-brand-accent/5 rounded-sm pointer-events-none"
-                          transition={{ type: 'spring', stiffness: 350, damping: 28 }}
-                        />
-                      )}
-                      <span className="relative z-10">{p}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
- 
-              {/* Gemini Key Config */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-brand-hairline">
-                <div className="flex justify-between items-center select-none">
-                  <span className="text-[11px] font-mono text-brand-body">Use Gemini API</span>
-                  <input 
-                    type="checkbox"
-                    checked={useGemini}
-                    onChange={(e) => setUseGemini(e.target.checked)}
-                    disabled={!geminiApiKey.trim()}
-                    className="rounded-xs border-brand-hairline accent-brand-accent w-3.5 h-3.5 disabled:opacity-40"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="gemini-key" className="text-[9px] font-mono text-brand-body select-none">
-                    Insert Gemini API Key (saves locally in browser)
-                  </label>
-                  <input
-                    id="gemini-key"
-                    type="password"
-                    value={geminiApiKey}
-                    onChange={(e) => handleSaveApiKey(e.target.value)}
-                    placeholder="AIzaSy..."
-                    className="w-full bg-brand-canvas border border-brand-hairline rounded-sm px-2.5 py-1 text-xs font-mono text-brand-ink focus-visible:ring-1 focus-visible:ring-brand-accent focus-visible:outline-hidden"
-                  />
-                  {ttsStatus === 'error' && (
-                    <span className="text-[9px] text-rose-400 font-mono mt-1 leading-normal select-none">
-                      ⚠️ Gemini TTS failed: {ttsErrorMessage} (Fell back to browser voice).
-                    </span>
-                  )}
-                  {ttsStatus === 'success' && (
-                    <span className="text-[9px] text-emerald-400 font-mono mt-1 select-none">
-                      ✨ Gemini TTS Active
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+            <SettingsPanel
+              look={look}
+              personality={narratorPersonality}
+              apiKey={geminiApiKey}
+              useGemini={useGemini}
+              ttsStatus={ttsStatus}
+              ttsErrorMessage={ttsErrorMessage}
+              onPersonality={setNarratorPersonality}
+              onApiKey={handleSaveApiKey}
+              onUseGemini={setUseGemini}
+            />
           )}
- 
+
           {/* Tabs for PGN/FEN or Play vs AI Panel */}
           {gameMode === 'play' && secondChance ? (
             <div className="flex flex-col gap-4">
@@ -2886,7 +2174,23 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
           </div>
 
           {showGameReview ? (
-            renderGameReview()
+            <GameReview
+              game={gradedGame}
+              movesText={getMovesText()}
+              current={currentMoveIndex}
+              personality={narratorPersonality}
+              apiKey={useGemini ? geminiApiKey.trim() : ''}
+              text={gameReviewText}
+              isGeneratingReview={isGeneratingReview}
+              isRefining={toRefine.length > 0}
+              onText={setGameReviewText}
+              setIsGeneratingReview={setIsGeneratingReview}
+              onSpeak={speakText}
+              onOpenMove={(index, fen) => {
+                setCurrentMoveIndex(index);
+                setPositionFen(fen);
+              }}
+            />
           ) : (
             <>
               {opening && (
@@ -2894,10 +2198,10 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
                   Opening: <span className="font-semibold text-brand-ink">{opening.name}</span>
                 </p>
               )}
-              {renderMoveList()}
+              <MoveList game={gradedGame} current={currentMoveIndex} onJump={jumpToMove} />
 
               {/* Move quality statistics */}
-              {renderStatsSummary()}
+              {moves.length > 0 && <GameStatistics game={gradedGame} />}
 
               {/* Copy Buttons */}
               {moves.length > 0 && (
@@ -2932,83 +2236,4 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
     </div>
   </div>
   );
-}
-
-// ==========================================
-// GEMINI API NARRATOR CALLER
-// ==========================================
-// Sends one prompt and returns the reply. maxOutputTokens also counts the model's thinking, so leave
-// room to spare: the prompts themselves say how long the answer should be.
-async function askGemini(prompt: string, apiKey: string, maxOutputTokens: number): Promise<string> {
-  const res = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey.trim() // in a header, so the key stays out of the address
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens }
-      })
-    }
-  );
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error?.message || `API request failed with status ${res.status}`);
-  }
-
-  const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^"|"$/g, ''); // strip any quotes around the reply
-  if (!text) throw new Error('Gemini sent an empty reply');
-  return text;
-}
-
-async function generateGeminiCommentary(
-  move: MoveItem,
-  quality: string,
-  change: number,
-  bestMove: string,
-  personality: Personality,
-  apiKey: string,
-  isCheckmate = false,
-  isDraw = false
-) {
-  const pieceName = {
-    p: 'Pawn',
-    n: 'Knight',
-    b: 'Bishop',
-    r: 'Rook',
-    q: 'Queen',
-    k: 'King'
-  }[move.piece] || 'piece';
-
-  let endNote = '';
-  if (isCheckmate) {
-    endNote = ' This move results in CHECKMATE, ending the game. Comment on the final victory or defeat.';
-  } else if (isDraw) {
-    endNote = ' This move results in a DRAW, ending the game. Comment on the split outcome.';
-  } else if (move.san.includes('+')) {
-    endNote = ' This move delivers CHECK to the enemy king.';
-  }
-
-  const prompt = `You are a witty chess commentator. Critique the following chess move:
-Move played: ${move.san} (using ${pieceName})
-Move evaluation classification: ${quality.toUpperCase()}
-Evaluation change: ${change > 0 ? '+' : ''}${change.toFixed(2)} pawns
-Stockfish recommended best move was: ${bestMove}
-${endNote}
-
-Please write a witty, strategic, single-sentence critique in the voice of a ${personality} chess commentator.
-Keep it under 25 words. Do not use FEN, centipawns, or technical coordinates in the output. Just comment on the chess move itself in a highly engaging, immersive voice. Make it funny or tactical.`;
-
-  try {
-    return await askGemini(prompt, apiKey, 300);
-  } catch (error: any) {
-    console.error("Gemini API Error:", error);
-    // Fall back to local witty commentary engine on failure
-    return `[Gemini Error: ${error.message}]. Fallback: ` + commentOn(move, quality as CommentQuality, personality);
-  }
 }

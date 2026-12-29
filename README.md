@@ -26,7 +26,7 @@ Inspired by **Vercel's clean, developer-focused design language**:
 ## ✨ Implemented Features
 
 ### 1. Interactive Chessboard UI
-* **`react-chessboard` & `chess.js` Integration**: Smooth drag-and-drop piece movement, auto-promotion to Queens, and game state validation.
+* **`react-chessboard` & `chess.js` Integration**: Drag a piece, or tap it and then a square. A pawn that reaches the last rank can become a queen, rook, bishop or knight, and only legal moves are accepted.
 * **Move History Highlights**: Highlight markers for the starting and ending squares of the most recent move to easily track game state changes.
 * **Board Flipping**: One-click toggle to invert the board orientation between White and Black.
 
@@ -36,14 +36,14 @@ Inspired by **Vercel's clean, developer-focused design language**:
 * **Vertical Evaluation Bar**: A real-time visual indicator showing centipawn advantage or upcoming forced mates (e.g., M4).
 
 ### 3. AI Narrator & Speech Synthesis
-* **Gemini API Integration**: Leverages `gemini-1.5-flash` to construct witty, single-sentence commentaries (under 25 words) that explain move quality, tactical impact, and recommended lines.
+* **Gemini API Integration**: With a visitor's own key, uses `gemini-3.5-flash-lite` (`src/lib/gemini.ts`) to construct witty, single-sentence commentaries (under 25 words) that explain move quality, tactical impact, and recommended lines.
 * **Voice Personalities**: Select between four distinct commentary styles:
     * `Sarcastic`: Dry, biting humor regarding blunders and mistakes.
     * `Supportive`: Encouraging commentary, helpful hints, and gentle corrections.
     * `Grandmaster`: Deep, analytical, and highly critical commentary on positional play.
     * `Pirate`: Immersion-building seafaring comments ("Shiver me timbers! Ye just threw yer own piece to the sharks!").
 * **Offline Fallback Commentary Engine**: A built-in rule-based critique engine to provide quality commentary when the Gemini API key is missing or offline.
-* **Text-to-Speech (TTS)**: Leverages browser `SpeechSynthesis` to narrate comments. Voice rates and pitches are tailored to fit the narrator's personality (e.g., a pirate voice is deeper and slower). Supports an `Auto-Speak` toggle on move changes.
+* **Text-to-Speech (TTS)**: The built-in comments are recordings. With a visitor's own Gemini key, `gemini-3.8-flash-lite-tts` reads them instead. The browser's `SpeechSynthesis` reads whatever has neither, at a rate and pitch that fit the personality (e.g., a pirate voice is deeper and slower). Supports an `Auto-Speak` toggle on move changes.
 
 ### 4. Game Analytics & Visualizations
 * **Winning Chances Graph**: An SVG line chart plotting White's winning chances throughout the match, with a mark on the turning point. Clicking any point on the chart lets the user jump to that specific position on the board.
