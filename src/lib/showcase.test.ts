@@ -1,8 +1,11 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { Chess } from 'chess.js';
+import { fileOf } from '../data/narratorLines';
 import { STORIES } from '../data/stories';
 import { commentate } from './commentary';
 import { openShowcase, SHOWCASE_DETAILS, SHOWCASE_POSITION } from './showcase';
+import { showcaseLines } from './showcaseLines';
 import { packGame, unpackGame } from './share';
 import { buildTimeline } from './timeline';
 import { findStops } from './yourMove';
@@ -25,6 +28,22 @@ it('gets going at once, and stops for the queen sacrifice on the poster', () => 
   const queenMove = game.moves.findIndex(({ san }) => san === 'Qb8+');
   expect(findStops(commentary, game)).toContain(queenMove);
   expect(game.moves[queenMove - 1].fen).toBe(SHOWCASE_POSITION);
+});
+
+// If this fails, run scripts/record-narrator.mjs
+it('has a recording of everything it can say, and no others', () => {
+  for (const [who, lines] of Object.entries(showcaseLines()) as ['caller' | 'analyst', string[]][]) {
+    const files = lines.map((line) => fileOf(who, line));
+    expect(new Set(files).size).toBe(files.length);
+    expect(files.filter((file) => !existsSync(`public/${file}`))).toEqual([]);
+    expect(readdirSync(`public/voices/${who}`)).toHaveLength(files.length);
+    // 48,000 bits a second, so a file that is far too short for its words was cut off
+    for (const line of lines) {
+      const pace = line.length / (readFileSync(`public/${fileOf(who, line)}`).length / 6000);
+      expect(pace, line).toBeLessThan(26);
+      expect(pace, line).toBeGreaterThan(6);
+    }
+  }
 });
 
 it('can be shared with both names intact', () => {

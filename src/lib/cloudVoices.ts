@@ -1,5 +1,6 @@
 // The commentators' better voices, made on our server (see functions/voice.ts), which has a daily limit.
 // Every call can fail, and then the browser's own voices say the line.
+import { fileOf } from '../data/narratorLines';
 import { report } from './events';
 import { sayable } from './sayable';
 import { audioContext } from './sounds';
@@ -13,12 +14,15 @@ let isOff = false; // the limit is reached, or this site has no voices. Asking a
 const stamps = new Map<string, string>(); // for polished lines, which the server wouldn't know otherwise
 let style = CLASSIC_ID; // the server looks a line up in its style's file
 const lines = new Map<string, Promise<AudioBuffer | null>>();
+let isRecorded = false; // the homepage's show. Its lines are files on our own site, so they never use up the limit.
 let playing: { stop(): void } | null = null;
 let hushes = 0; // goes up when everyone has to be quiet, so a line that is still on its way isn't played
 
 export const stampLine = (who: Speaker, text: string, stamp: string) => stamps.set(`${who} ${text}`, stamp);
 
 export const setVoiceStyle = (id: string) => { style = id; };
+
+export const setRecordedLines = (isOn: boolean) => { isRecorded = isOn; };
 
 export const isVoiceOff = () => isOff;
 
@@ -57,6 +61,11 @@ export async function fetchSpeech(who: Speaker, text: string, { signal, isRadio 
   return null;
 }
 
+async function fetchRecording(who: Speaker, text: string): Promise<ArrayBuffer | null> {
+  const response = await fetch(`/${fileOf(who, text)}`, { signal: AbortSignal.timeout(25_000) });
+  return response.ok && response.headers.get('Content-Type')?.startsWith('audio/') ? response.arrayBuffer() : null;
+}
+
 // Asks for a line before it is needed, because making it takes a moment
 export function prepareLine(who: Speaker, text: string): Promise<AudioBuffer | null> {
   const context = audioContext();
@@ -64,8 +73,8 @@ export function prepareLine(who: Speaker, text: string): Promise<AudioBuffer | n
   const key = `${who} ${text}`;
   let line = lines.get(key);
   if (!line) {
-    if (isOff) return Promise.resolve(null); // the lines that did arrive can still be played
-    line = fetchSpeech(who, text).then((data) => data && context.decodeAudioData(data)).catch(() => null).then((audio) => {
+    if (isOff && !isRecorded) return Promise.resolve(null); // the lines that did arrive can still be played
+    line = (isRecorded ? fetchRecording(who, text) : fetchSpeech(who, text)).then((data) => data && context.decodeAudioData(data)).catch(() => null).then((audio) => {
       if (!audio) lines.delete(key); // try again if it comes up again
       return audio;
     });

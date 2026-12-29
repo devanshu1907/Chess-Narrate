@@ -116,6 +116,12 @@ People can share recordings of their own voice once the D1 database above is bou
 ### The Narrator Panel's voice
 Its sentences are fixed, so each one is a recording in `public/voices`, made once with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-source voice. They need no set-up and have no limit. After changing a sentence in `src/data/narratorLines.ts`, run `scripts/record-narrator.mjs` (it explains how); a test fails until you do, and on the site the browser's voice says that sentence. Comments and reviews written by Gemini, and the report card, are not recorded.
 
+### The homepage's broadcast
+The Opera Game has recordings too, made the same way, so it never uses the daily limit. Every move a visitor can try at its stops has a saved score in `src/data/opera-tries.json`, so each reply is always the same sentence. After changing a line it can say, run `scripts/record-narrator.mjs` again; a test fails until you do.
+
+### Before a busy day
+The free voices cover about six broadcasts a day. For more, the Cloudflare account needs the Workers Paid plan ($5 a month), and then `VOICE_LETTERS_A_DAY` can be higher. Above the free allowance, 1000 letters cost 1.5 cents, so a broadcast costs about 2 cents. A limit of `100000` is about 85 broadcasts, and costs at most about $1.40 a day on top of the plan. Without this, visitors past the limit hear their browser's voices.
+
 ### Fresher wording (optional, paid)
 An AI can freshen up the commentators' wording once per broadcast. It is off until you add a Gemini key as an encrypted secret called `GEMINI_API_KEY`, under **Variables and Secrets** on the same page; it needs the database above too. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents. It has a limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. As a second safety net, set a spending limit in Google's own billing settings.
 
