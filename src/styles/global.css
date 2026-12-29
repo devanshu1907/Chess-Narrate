@@ -23,8 +23,8 @@
   --color-board-dark: #a1a1a1;
 
   /* Font Families */
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Inter Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", monospace;
 
   /* Border Radii */
   --radius-xs: 4px;
