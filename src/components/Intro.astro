@@ -1,7 +1,7 @@
 ---
 // The logo's opening animation: the king lands, the knight is drawn beside it, the name slides
-// out, and the whole logo flies to its place in the header. It plays once per visit, on the home
-// page only, and any key, click or scroll ends it early.
+// out, and the whole logo flies to its place in the header. It plays on the home page only, on
+// the first visit in a tab and on every refresh, and any key, click or scroll ends it early.
 import Logo from './Logo.astro';
 ---
 
@@ -29,6 +29,7 @@ import Logo from './Logo.astro';
 	(() => {
 		const intro = document.getElementById('intro');
 		const isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const isRefresh = performance.getEntriesByType('navigation')[0]?.type === 'reload';
 		let isFirst = true;
 		try {
 			isFirst = !sessionStorage.getItem('intro-played');
@@ -37,7 +38,7 @@ import Logo from './Logo.astro';
 			isFirst = false; // storage is blocked, so it would play on every visit to the page
 		}
 		// The guides link to #open, by someone who wants to get started
-		if (!isFirst || isCalm || document.hidden || location.hash) {
+		if (!(isFirst || isRefresh) || isCalm || document.hidden || location.hash) {
 			intro.remove();
 			return;
 		}
