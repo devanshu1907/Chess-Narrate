@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 
 interface StoryGlowCardProps {
   href: string;
-  year: string;
+  year: number;
   icon: string;
   title: string;
   description: string;

@@ -1487,6 +1487,39 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     handleStartPlayGame();
   };
 
+  const showAnalysis = () => {
+    setGameMode('analysis');
+    setGameStatus('active');
+    setIsAiThinking(false);
+    if (moves.length > 0) setHasOpened(true); // the game that was just played
+  };
+
+  // The site's menu opens the box with /#open, also when this page is already on screen.
+  // The hash goes away afterwards, so the same link works again.
+  const followLink = useRef(() => {});
+  followLink.current = () => {
+    const { hash, pathname, search } = window.location;
+    if (isSharedGame || !hash.startsWith('#open')) return;
+    markGamesSeen();
+    flushSync(() => {
+      setHasStarted(true);
+      if (gameMode === 'play') showAnalysis();
+    });
+    const box = document.getElementById('chess-input');
+    box?.scrollIntoView({ block: 'center' });
+    box?.focus({ preventScroll: true });
+    history.replaceState(history.state, '', pathname + search);
+  };
+  useEffect(() => {
+    const follow = () => followLink.current();
+    const first = setTimeout(follow); // after React is done, because flushSync can't run inside an effect
+    window.addEventListener('hashchange', follow);
+    return () => {
+      clearTimeout(first);
+      window.removeEventListener('hashchange', follow);
+    };
+  }, []);
+
   return (
     <div className="w-full flex flex-col gap-6 max-sm:gap-2">
       {broadcast && (
@@ -1523,12 +1556,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       {/* Mode Selection Tabs */}
       {!isStartScreen && <div className="flex gap-2 sm:border-b border-brand-hairline sm:pb-4 select-none">
         <button
-          onClick={() => {
-            setGameMode('analysis');
-            setGameStatus('active');
-            setIsAiThinking(false);
-            if (moves.length > 0) setHasOpened(true); // the game that was just played
-          }}
+          onClick={showAnalysis}
           className={`px-5 py-2 rounded-pill text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer ${
             gameMode === 'analysis'
               ? 'bg-brand-primary text-brand-on-primary shadow-sm'
@@ -1745,7 +1773,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
             aria-label="Flip board orientation"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 6H16"></path>
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"></path>
             </svg>
           </button>
  
@@ -1960,7 +1988,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
               }}
             />
           )}
-          {player && <a href="/season" className="py-1 text-sm text-brand-accent underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs">See your season</a>}
+          {player && <a href="/season/" className="py-1 text-sm text-brand-accent underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden rounded-xs">See your season</a>}
           <button
             onClick={() => {
               markGamesSeen();
@@ -2055,7 +2083,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
             </div>
           ) : gameMode === 'play' ? (
             <div className="flex flex-col gap-5">
-              <h3 className="text-xs font-mono font-bold text-brand-ink uppercase tracking-wider select-none">
+              <h3 className="text-sm font-semibold text-brand-ink select-none">
                 Play vs AI Setup
               </h3>
               
@@ -2131,7 +2159,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
             <div className="flex gap-2">
               <button
                 onClick={() => setShowGameReview(false)}
-                className={`text-xs font-mono font-bold uppercase tracking-wider px-3 py-1.5 rounded-sm transition-all cursor-pointer ${
+                className={`text-sm font-semibold px-3 py-1.5 rounded-sm transition-all cursor-pointer ${
                   !showGameReview 
                     ? 'bg-brand-canvas-soft2 text-brand-ink border border-brand-hairline shadow-sm' 
                     : 'text-brand-body hover:text-brand-ink hover:bg-brand-canvas-soft2/50 border border-transparent'
@@ -2146,7 +2174,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
                   }
                 }}
                 disabled={moves.length === 0}
-                className={`text-xs font-mono font-bold uppercase tracking-wider px-3 py-1.5 rounded-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                className={`text-sm font-semibold px-3 py-1.5 rounded-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   showGameReview 
                     ? 'bg-brand-canvas-soft2 text-brand-ink border border-brand-hairline shadow-sm' 
                     : 'text-brand-body hover:text-brand-ink hover:bg-brand-canvas-soft2/50 border border-transparent'

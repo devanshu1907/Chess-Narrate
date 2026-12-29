@@ -26,13 +26,18 @@ const siteName = JSON.stringify({
 
 		<!-- Interactive Chess Stories Section -->
 		<section class="mt-12 border-t border-brand-hairline pt-12 flex flex-col gap-6 font-sans select-none">
-			<div class="flex flex-col gap-2">
-				<h2 class="text-2xl font-semibold tracking-tight text-brand-ink">
-					Learn from Chess History<span class="text-brand-accent">.</span>
-				</h2>
-				<p class="text-brand-body text-sm leading-relaxed max-w-2xl">
-					Step through legendary games with narrator commentary and test your skills with interactive guess-the-move challenges.
-				</p>
+			<div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+				<div class="flex flex-col gap-2">
+					<h2 class="text-2xl font-semibold tracking-tight text-brand-ink">
+						Learn from Chess History<span class="text-brand-accent">.</span>
+					</h2>
+					<p class="text-brand-body text-sm leading-relaxed max-w-2xl">
+						Step through legendary games with narrator commentary and test your skills with interactive guess-the-move challenges.
+					</p>
+				</div>
+				<a href="/stories/" class="min-h-11 text-sm font-semibold text-brand-accent hover:underline flex items-center gap-1.5">
+					View All Stories &rarr;
+				</a>
 			</div>
 
 			<!-- Stories Grid -->
@@ -40,7 +45,7 @@ const siteName = JSON.stringify({
 				{STORIES.slice(0, 3).map((story) => (
 					<StoryGlowCard 
 						client:load
-						href={`/stories/${story.slug}`}
+						href={`/stories/${story.slug}/`}
 						year={story.year}
 						icon={story.badge.icon}
 						title={story.title}
@@ -48,17 +53,13 @@ const siteName = JSON.stringify({
 					/>
 				))}
 			</div>
-			<a href="/stories" class="text-sm font-semibold text-brand-accent hover:underline flex items-center gap-1.5 w-fit mt-2">
-				View All Stories &rarr;
-			</a>
-			{GUIDES.map(({ href, title }) => (
-				<a href={href} class="text-sm font-semibold text-brand-accent hover:underline flex items-center gap-1.5 w-fit">
-					{title} &rarr;
-				</a>
-			))}
-			<a href="/learn" class="text-sm font-semibold text-brand-accent hover:underline flex items-center gap-1.5 w-fit">
-				How chess analysis works &rarr;
-			</a>
+			<nav aria-label="Guides" class="mt-6 pt-6 border-t border-brand-hairline grid sm:grid-cols-2 gap-x-8 gap-y-1">
+				{[...GUIDES, { href: '/learn/', title: 'How chess analysis works' }].map(({ href, title }) => (
+					<a href={href} class="min-h-11 text-sm font-semibold text-brand-accent hover:underline flex items-center gap-1.5 w-fit">
+						{title} &rarr;
+					</a>
+				))}
+			</nav>
 		</section>
 
 	</section>

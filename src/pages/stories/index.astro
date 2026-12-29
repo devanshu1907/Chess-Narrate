@@ -27,7 +27,7 @@ import { STORIES } from '../../data/stories';
 		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
 			{STORIES.map((story) => (
 				<a 
-					href={`/stories/${story.slug}`} 
+					href={`/stories/${story.slug}/`} 
 					id={`story-card-${story.slug}`}
 					class="group relative flex flex-col gap-3 p-5 rounded-md border border-brand-hairline bg-brand-canvas hover:bg-brand-canvas-soft2 hover:border-brand-accent/30 transition-all duration-200 shadow-lvl1 hover:shadow-lvl3 cursor-pointer"
 				>
@@ -74,7 +74,7 @@ import { STORIES } from '../../data/stories';
 
 		<!-- Badge Legend -->
 		<div class="bg-brand-canvas border border-brand-hairline rounded-md p-5 shadow-lvl1 mt-2">
-			<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink mb-3">
+			<h3 class="text-sm font-semibold text-brand-ink mb-3">
 				Badges Collection
 			</h3>
 			<div class="flex flex-wrap gap-3">

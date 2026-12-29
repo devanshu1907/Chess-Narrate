@@ -13,7 +13,7 @@ interface Props {
 }
 
 const { title, description, heading, intro, action, site } = Astro.props;
-const others = GUIDES.filter(({ href }) => href !== Astro.url.pathname.replace(/\/$/, ''));
+const others = GUIDES.filter(({ href }) => href !== `${Astro.url.pathname.replace(/\/$/, '')}/`);
 ---
 
 <Layout title={title} description={description}>
@@ -33,7 +33,7 @@ const others = GUIDES.filter(({ href }) => href !== Astro.url.pathname.replace(/
 		</div>
 		<nav aria-label="More guides" class="border-t border-brand-hairline pt-6 flex flex-col items-start">
 			{others.map(({ href, title }) => <a href={href} class="py-2.5 text-brand-accent underline underline-offset-4">{title}</a>)}
-			<a href="/learn" class="py-2.5 text-brand-accent underline underline-offset-4">What the scores and move ratings mean</a>
+			<a href="/learn/" class="py-2.5 text-brand-accent underline underline-offset-4">What the scores and move ratings mean</a>
 		</nav>
 	</article>
 </Layout>
