@@ -9,7 +9,7 @@ import { turningPoint } from '../lib/beats';
 import { isWhiteMoveIn, moveNumberIn } from '../lib/gameMoves';
 import { generateGeminiCommentary } from '../lib/gemini';
 import { betterMove, gradeMove, winChance } from '../lib/grade';
-import { playMove, targetsFrom, type MoveItem } from '../lib/moves';
+import { playMove, premovesFrom, targetsFrom, type MoveItem } from '../lib/moves';
 import { moveLabel } from '../lib/endCard';
 import { PgnError, readPgn, sideName, type GameDetails, type PgnGame, type Side } from '../lib/pgn';
 import { askMaia, loadMaia } from '../lib/maia';
@@ -81,6 +81,14 @@ const SAMPLE_PGN = `[Event "Casual Game"]
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 10. Bg5 h6 11. Bxe7 Bxe7 12. O-O-O Rf8 13. Qe4 Bg5+ 14. Kb1 Rf4 15. Qxe5+ Kf7 16. Nxd5 cxd5 17. Bxd5+ Kf8 *`;
 
 const SAMPLE_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const SLIDE_MS = 200; // how long a piece takes to reach its square
+
+// The opponent takes at least this long, its thinking included. It varies, so the replies don't tick like a clock.
+const replyPace = () => 300 + Math.random() * 400;
+
+// A mouse is steady, but a finger wobbles a little, and that should still count as a tap
+const dragDistance = () => (window.matchMedia('(pointer: coarse)').matches ? 8 : 3);
+
 const START_SCORE = 35; // shown for the starting position until the engine has run
 
 // The one sentence a new visitor sees. The homepage also shows it while this component loads.
@@ -144,6 +152,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // Both remember their position, so they lapse by themselves as soon as the board shows another one
   const [tapped, setTapped] = useState<{ fen: string; square: string } | null>(null);
   const [promoting, setPromoting] = useState<{ fen: string; from: string; to: string } | null>(null);
+  // A move chosen during the opponent's turn, and the moves it was chosen after
+  const [premove, setPremove] = useState<{ from: string; to: string; after: MoveItem[] } | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white');
   const [copiedText, setCopiedText] = useState<'fen' | 'pgn' | 'link' | null>(null);
 
@@ -162,7 +172,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const [useGemini, setUseGemini] = useState(false);
   const speechRef = useRef(0); // goes up when the narrator stops, so a voice that answers late stays quiet
   const [narratorText, setNarratorText] = useState(GREETING);
-  const [displayedNarration, setDisplayedNarration] = useState('');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [ttsStatus, setTtsStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [ttsErrorMessage, setTtsErrorMessage] = useState('');
@@ -208,6 +217,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const lastNarratedQualityRef = useRef('');
   const narrationIdRef = useRef(0); // goes up with each comment, so a late reply to an old one is ignored
   const lastSettingsRef = useRef({ personality: '', useGemini: false });
+  const replyFromRef = useRef(0); // when the opponent may answer at the earliest
+  const replyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); // holds an answer that came sooner
   const handleAiBestMoveRef = useRef<(bestMove: string) => void>(() => {});
 
   // Start the computer opponent's engine. Called for its first move, so just reading the page costs nothing.
@@ -229,7 +240,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       if (bestmoveMatch) {
         const bestMove = bestmoveMatch[1];
         setAiFailed(false);
-        handleAiBestMoveRef.current(bestMove);
+        clearTimeout(replyTimerRef.current);
+        replyTimerRef.current = setTimeout(() => handleAiBestMoveRef.current(bestMove), replyFromRef.current - performance.now());
       }
     };
 
@@ -259,6 +271,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   // Stop both engines and any sound when leaving the page
   useEffect(() => {
     return () => {
+      clearTimeout(replyTimerRef.current);
       aiWorkerRef.current?.terminate();
       workerRef.current?.terminate();
       aiWorkerRef.current = null;
@@ -517,10 +530,14 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const isPlayersTurn = getIsPlayersTurn();
   const canMove = gameMode !== 'play' || (gameStatus === 'active' && !isAiThinking && isPlayersTurn);
 
-  const selectedSquare = canMove && tapped?.fen === positionFen ? tapped.square : null;
+  // During the opponent's turn a move can be chosen ahead. It is played as soon as the opponent has moved.
+  const canPremove = gameMode === 'play' && gameStatus === 'active' && !isPlayersTurn && currentMoveIndex === moves.length - 1;
+  const waitingPremove = canPremove && premove?.after === moves ? premove : null;
+
+  const selectedSquare = (canMove || canPremove) && tapped?.fen === positionFen ? tapped.square : null;
   const targets = React.useMemo(
-    () => (selectedSquare && targetsFrom(positionFen, selectedSquare)) || {},
-    [positionFen, selectedSquare]
+    () => (selectedSquare && (canPremove ? premovesFrom : targetsFrom)(positionFen, selectedSquare)) || {},
+    [positionFen, selectedSquare, canPremove]
   );
   const promotion = canMove && promoting?.fen === positionFen ? promoting : null;
 
@@ -531,7 +548,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     const request = ++maiaRef.current;
     try {
       // Nobody answers at once
-      const [move] = await Promise.all([askMaia(rating, fens), new Promise((resolve) => setTimeout(resolve, 900))]);
+      const [move] = await Promise.all([askMaia(rating, fens), new Promise((resolve) => setTimeout(resolve, replyPace()))]);
       setLoadedMaia(rating);
       if (request === maiaRef.current) handleAiBestMoveRef.current(move);
     } catch (error) {
@@ -572,6 +589,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       setCurrentMoveIndex(updatedMoves.length - 1);
       setPositionFen(newMove.fen);
       setIsAiThinking(false);
+      // A piece picked up during its turn stays picked up, unless it was just taken
+      if (tapped?.fen === positionFen && targetsFrom(newMove.fen, tapped.square)) setTapped({ fen: newMove.fen, square: tapped.square });
 
       // Check if game is over
       if (tempChess.isGameOver()) {
@@ -605,6 +624,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
     if (tempChess.isGameOver()) return;
 
+    clearTimeout(replyTimerRef.current); // an answer that belongs to the game before
     setIsAiThinking(true);
     if (secondChance) {
       askForMaiaMove(secondChance.rating, [loadedFenStart, ...currentMoves.slice(0, currentIndex + 1).map(({ fen }) => fen)]);
@@ -640,13 +660,8 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     const aiWorker = aiWorkerRef.current ?? startAiEngine();
     aiWorker.postMessage(`setoption name Skill Level value ${skillLevel}`);
     aiWorker.postMessage(`position fen ${tempChess.fen()}`);
-    
-    // Add artificial delay for human-like speed
-    const delay = aiDifficulty === 'easy' ? 400 : (aiDifficulty === 'medium' ? 800 : 0);
-    
-    setTimeout(() => {
-      aiWorker.postMessage(`go depth ${depth}`); // not to the engine that may have replaced it
-    }, delay);
+    replyFromRef.current = performance.now() + replyPace();
+    aiWorker.postMessage(`go depth ${depth}`);
   };
 
   // Listen for turn shifts to trigger AI player
@@ -737,31 +752,6 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       }
     }
   }, [currentMoveIndex, moves]);
-
-  // Handle narration typing animation
-  useEffect(() => {
-    if (!narratorText) {
-      setDisplayedNarration('');
-      return;
-    }
-
-    setDisplayedNarration('');
-    let index = 0;
-    const interval = setInterval(() => {
-      setDisplayedNarration((prev) => {
-        if (index < narratorText.length) {
-          const nextChar = narratorText.charAt(index);
-          index++;
-          return prev + nextChar;
-        } else {
-          clearInterval(interval);
-          return prev;
-        }
-      });
-    }, 15); // Fast, readable typewriter animation
-
-    return () => clearInterval(interval);
-  }, [narratorText]);
 
   // Whichever voice is speaking
   const stopSpeaking = () => {
@@ -1061,6 +1051,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const handleStartPlayGame = () => {
     loadIdRef.current++;
     setIsPlaying(false);
+    setPremove(null);
     setSecondChance(null);
     setMaiaFailed(false);
     
@@ -1103,6 +1094,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
     const before = chance.game.moves.slice(0, chance.from);
     loadIdRef.current++;
     setIsPlaying(false);
+    setPremove(null);
     setSecondChance({ ...chance, before }); // a new object, so starting over forgets an answer on its way
     setMaiaFailed(false);
     // If it can't be fetched yet, the first move tries again and says so
@@ -1168,10 +1160,11 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Tap a piece to see its moves, then tap where it should go
   const handleSquareClick = (square: string) => {
-    if (!canMove) return;
+    if (!canMove && !canPremove) return;
+    setPremove(null);
     if (selectedSquare && targets[square]) {
       movePiece(selectedSquare, square);
-    } else if (square !== selectedSquare && targetsFrom(positionFen, square)) {
+    } else if (square !== selectedSquare && (canPremove ? premovesFrom : targetsFrom)(positionFen, square)) {
       setTapped({ fen: positionFen, square });
     } else {
       setTapped(null);
@@ -1180,6 +1173,11 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Plays a tapped or dragged move. Without a piece to promote to, a promotion opens the picker instead.
   const movePiece = (sourceSquare: string, targetSquare: string, promoteTo?: string) => {
+    if (canPremove && premovesFrom(positionFen, sourceSquare)?.[targetSquare]) {
+      setTapped(null);
+      setPremove({ from: sourceSquare, to: targetSquare, after: moves });
+      return false; // the piece stays where it is until the opponent has moved
+    }
     if (!canMove) return false;
 
     if (!promoteTo && targetsFrom(positionFen, sourceSquare)?.[targetSquare]?.isPromotion) {
@@ -1227,6 +1225,25 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
       return false;
     }
   };
+
+  // The board keeps the handler it had when a drag began, but the opponent can move during a drag
+  const movePieceRef = useRef(movePiece);
+  useEffect(() => {
+    movePieceRef.current = movePiece;
+  });
+
+  // Play the premove once the opponent's piece has landed. One that turned out to be illegal is dropped.
+  useEffect(() => {
+    if (!premove || gameMode !== 'play' || !canMove || currentMoveIndex !== moves.length - 1) return;
+    const { from, to, after } = premove;
+    if (moves.length !== after.length + 1 || moves[after.length - 1] !== after.at(-1)) return;
+    const timer = setTimeout(() => {
+      setPremove(null);
+      const isPromotion = targetsFrom(positionFen, from)?.[to]?.isPromotion;
+      movePieceRef.current(from, to, isPromotion ? 'q' : undefined);
+    }, SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [premove, gameMode, canMove, moves, currentMoveIndex, positionFen]);
 
   // The rules live in src/lib/grade.ts
   const gradedGame = { moves, startFen: loadedFenStart, evalCache, bestMovesCache, gapCache, bookMoves: opening?.moves };
@@ -1351,7 +1368,10 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
 
   // Highlight squares from the last move based on move quality
   const getCustomSquareStyles = () => {
-    const selected = selectedSquare ? { [selectedSquare]: { backgroundColor: 'rgba(250, 204, 21, 0.35)' } } : {};
+    const selected: Record<string, any> = selectedSquare ? { [selectedSquare]: { backgroundColor: 'rgba(250, 204, 21, 0.35)' } } : {};
+    if (waitingPremove) {
+      for (const square of [waitingPremove.from, waitingPremove.to]) selected[square] = { backgroundColor: 'rgba(139, 92, 246, 0.45)' };
+    }
     if (currentMoveIndex === -1 || !moves[currentMoveIndex]) return selected;
     const lastMove = moves[currentMoveIndex];
     
@@ -1422,7 +1442,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
         )}
       </div>
     );
-  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets, isBeforeTry]);
+  }, [currentMoveIndex, moves, evalCache, bestMovesCache, gapCache, opening, selectedSquare, targets, isBeforeTry, waitingPremove]);
 
   // Calculate evaluation progress for loaded PGN games
   const getEvaluationProgress = () => {
@@ -1440,7 +1460,7 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
   const refineCount = toRefine.length + toCompare.length;
 
   const narrator = {
-    personality: narratorPersonality, text: narratorText, typedText: displayedNarration, isSpeaking: isPlayingAudio, autoSpeak,
+    personality: narratorPersonality, text: narratorText, isSpeaking: isPlayingAudio, autoSpeak,
     verdict: currentMoveIndex !== -1 && !isBeforeTry ? getMoveQualityInfo(currentMoveIndex) : null,
     onAutoSpeak: setAutoSpeak, onSpeak: speakText, onStop: stopSpeaking,
   };
@@ -1647,15 +1667,17 @@ export default function ChessInterface({ styles, isSharedGame = false }: Props) 
                   key={loadedFenStart + boardOrientation}
                   options={{
                     position: positionFen,
-                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? movePiece(sourceSquare, targetSquare) : false,
+                    onPieceDrop: ({ sourceSquare, targetSquare }) => targetSquare ? movePieceRef.current(sourceSquare, targetSquare) : false,
                     onSquareClick: ({ square }) => handleSquareClick(square),
-                    dragActivationDistance: 8, // a finger wobbles a little, and that should still count as a tap
+                    onSquareRightClick: () => setPremove(null),
+                    dragActivationDistance: dragDistance(),
+                    animationDurationInMs: SLIDE_MS,
                     boardOrientation: boardOrientation,
                     squareRenderer: CustomSquareRenderer,
                     squareStyles: getCustomSquareStyles(),
                     arrows: better ? [{ startSquare: better.from, endSquare: better.to, color: look.arrow }] : [],
                     ...look.boardOptions,
-                    allowDragging: canMove
+                    allowDragging: canMove || canPremove
                   }}
                 />
                 {promotion && (

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Personality } from '../data/narratorLines';
 import type { gradeMove } from '../lib/grade';
@@ -6,7 +7,6 @@ interface Props {
   className: string; // the page has one for phones and one for larger screens
   personality: Personality;
   text: string;
-  typedText: string; // as much of it as has been typed out
   verdict: ReturnType<typeof gradeMove>; // on the move on the board. Null shows none.
   isSpeaking: boolean;
   autoSpeak: boolean;
@@ -15,7 +15,19 @@ interface Props {
   onStop: () => void;
 }
 
-export default function NarratorBox({ className, personality, text, typedText, verdict, isSpeaking, autoSpeak, onAutoSpeak, onSpeak, onStop }: Props) {
+// Types the text out. It counts the letters by itself, so a new letter redraws only this and not the board.
+function TypedText({ text }: { text: string }) {
+  const [length, setLength] = useState(0);
+  const isDone = length >= text.length;
+  useEffect(() => {
+    if (isDone) return;
+    const interval = setInterval(() => setLength((typed) => typed + 1), 15);
+    return () => clearInterval(interval);
+  }, [isDone]);
+  return text.slice(0, length);
+}
+
+export default function NarratorBox({ className, personality, text, verdict, isSpeaking, autoSpeak, onAutoSpeak, onSpeak, onStop }: Props) {
   return (
     <div className={`bg-brand-canvas border border-brand-hairline rounded-md p-5 sm:p-6 shadow-lvl3 relative overflow-hidden flex flex-col gap-4 w-full ${className}`}>
       {/* Header */}
@@ -90,7 +102,7 @@ export default function NarratorBox({ className, personality, text, typedText, v
               transition={{ duration: 0.15 }}
             >
               <p className="text-sm text-brand-ink leading-relaxed font-sans min-h-[80px] sm:min-h-[56px]">
-                {typedText}
+                <TypedText text={text} />
                 <span className="inline-block w-1.5 h-3 bg-brand-accent ml-0.5 animate-pulse" />
               </p>
             </motion.div>

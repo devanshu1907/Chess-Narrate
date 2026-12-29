@@ -70,6 +70,51 @@ export function targetsFrom(fen: string, square: string): Record<string, Target>
   );
 }
 
+const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+const KNIGHT = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+
+// Where a piece of the side that is waiting might go after the opponent's move. Pieces in the way don't count,
+// because they can move or be taken by then. Null if it isn't a piece of the waiting side.
+export function premovesFrom(fen: string, square: string): Record<string, Target> | null {
+  const chess = new Chess(fen);
+  const piece = chess.get(square as Square);
+  if (!piece || piece.color === chess.turn()) return null;
+
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]);
+  const forward = piece.color === 'w' ? 1 : -1;
+  const targets: Record<string, Target> = {};
+  const add = (files: number, ranks: number) => {
+    const [toFile, toRank] = [file + files, rank + ranks];
+    if (toFile < 0 || toFile > 7 || toRank < 1 || toRank > 8) return;
+    const to = String.fromCharCode(97 + toFile) + toRank;
+    targets[to] = {
+      isCapture: !!chess.get(to as Square),
+      isPromotion: piece.type === 'p' && (toRank === 1 || toRank === 8),
+    };
+  };
+  const slide = (directions: number[][]) => {
+    for (const [files, ranks] of directions) for (let steps = 1; steps < 8; steps++) add(files * steps, ranks * steps);
+  };
+
+  if (piece.type === 'p') {
+    for (const files of [-1, 0, 1]) add(files, forward);
+    if (rank === (piece.color === 'w' ? 2 : 7)) add(0, 2 * forward);
+  } else if (piece.type === 'n') {
+    for (const [files, ranks] of KNIGHT) add(files, ranks);
+  } else if (piece.type === 'k') {
+    for (const [files, ranks] of [...STRAIGHT, ...DIAGONAL]) add(files, ranks);
+    const castling = chess.getCastlingRights(piece.color);
+    if (castling.k) add(2, 0);
+    if (castling.q) add(-2, 0);
+  } else {
+    if (piece.type !== 'b') slide(STRAIGHT);
+    if (piece.type !== 'r') slide(DIAGONAL);
+  }
+  return targets;
+}
+
 // Plays a move on the board and describes it. Throws if the move is illegal.
 export function playMove(chess: Chess, input: string | { from: string; to: string; promotion?: string }): MoveItem {
   const isOnlyMove = chess.moves().length === 1;

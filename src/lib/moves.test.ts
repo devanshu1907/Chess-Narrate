@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { STORIES } from '../data/stories';
-import { playMove, targetsFrom } from './moves';
+import { playMove, premovesFrom, targetsFrom } from './moves';
 
 const SAMPLE =
   '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6 8. Nc3 Nce7 9. d4 c6 ' +
@@ -60,6 +60,18 @@ it('lists where a tapped piece can go', () => {
   expect(targetsFrom(start, 'a1')).toEqual({}); // White's, but boxed in
   expect(targetsFrom(start, 'e7')).toBeNull(); // not Black's turn
   expect(targetsFrom(start, 'e4')).toBeNull();
+});
+
+it('lists where a piece might go after the opponent has moved', () => {
+  const blacksTurn = 'r3k2r/8/8/8/8/8/P6P/R3K2R b KQkq - 0 1';
+  expect(Object.keys(premovesFrom(blacksTurn, 'a2')!).sort()).toEqual(['a3', 'a4', 'b3']); // b3 may hold a piece by then
+  expect(Object.keys(premovesFrom(blacksTurn, 'e1')!).sort()).toEqual(['c1', 'd1', 'd2', 'e2', 'f1', 'f2', 'g1']);
+  expect(premovesFrom(blacksTurn, 'a1')!.a8).toEqual({ isCapture: true, isPromotion: false }); // past its own pawn
+  expect(premovesFrom(blacksTurn, 'a1')!.b2).toBeUndefined();
+  expect(premovesFrom(blacksTurn, 'e8')).toBeNull(); // it's Black's turn, so that would be a move
+  expect(premovesFrom(blacksTurn, 'e4')).toBeNull();
+  expect(premovesFrom('4k3/P7/8/8/8/8/8/4K3 b - - 0 1', 'a7')!.b8.isPromotion).toBe(true);
+  expect(Object.keys(premovesFrom('4k3/8/8/8/8/8/8/N3K3 b - - 0 1', 'a1')!).sort()).toEqual(['b3', 'c2']);
 });
 
 it('marks captures, en passant and promotions', () => {
