@@ -1,0 +1,47 @@
+---
+// A page that answers one search, and leads to the username box. See src/data/guides.ts
+import Layout from './Layout.astro';
+import { GUIDES } from '../data/guides';
+
+interface Props {
+	title: string; // for the search results
+	description: string;
+	heading: string;
+	intro: string;
+	action: string;
+	site?: 'lichess'; // which site the username box starts on. Chess.com if left out.
+}
+
+const { title, description, heading, intro, action, site } = Astro.props;
+const others = GUIDES.filter(({ href }) => href !== Astro.url.pathname.replace(/\/$/, ''));
+---
+
+<Layout title={title} description={description}>
+	<article class="max-w-2xl mx-auto flex flex-col gap-8 py-4 text-base text-brand-body leading-relaxed">
+		<header class="flex flex-col items-start gap-4">
+			<h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-brand-ink text-balance">{heading}</h1>
+			<p class="text-lg">{intro}</p>
+			<a
+				href={site ? `/#open-${site}` : '/#open'}
+				class="min-h-11 px-8 py-3 rounded-pill text-base font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
+			>
+				{action}
+			</a>
+		</header>
+		<div class="guide flex flex-col gap-4">
+			<slot />
+		</div>
+		<nav aria-label="More guides" class="border-t border-brand-hairline pt-6 flex flex-col items-start">
+			{others.map(({ href, title }) => <a href={href} class="py-2.5 text-brand-accent underline underline-offset-4">{title}</a>)}
+			<a href="/learn" class="py-2.5 text-brand-accent underline underline-offset-4">What the scores and move ratings mean</a>
+		</nav>
+	</article>
+</Layout>
+
+<style>
+	@reference "../styles/global.css";
+	.guide :global(h2) { @apply mt-4 text-xl font-semibold tracking-tight text-brand-ink; }
+	.guide :global(ol) { @apply list-decimal pl-6 flex flex-col gap-2; }
+	.guide :global(ul) { @apply list-disc pl-6 flex flex-col gap-2; }
+	.guide :global(strong) { @apply text-brand-ink; }
+</style>
