@@ -46,7 +46,7 @@ const siteName = JSON.stringify({
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-2">
 				{STORIES.slice(0, 3).map((story) => (
 					<StoryGlowCard 
-						client:load
+						client:visible
 						href={`/stories/${story.slug}/`}
 						year={story.year}
 						icon={story.badge.icon}

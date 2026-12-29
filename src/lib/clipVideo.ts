@@ -44,7 +44,7 @@ export interface ClipArt {
 // The visitor's own board and pieces, as things a canvas can draw
 export async function loadClipArt(look: Look): Promise<ClipArt> {
   // This wait also matters below: React can't draw at once while the effect that called this is still running
-  await Promise.all([600, 500].map((weight) => document.fonts.load(`${weight} 40px Inter`))).catch(() => {});
+  await Promise.all([600, 500].map((weight) => document.fonts.load(`${weight} 40px "Inter Variable"`))).catch(() => {});
   const holder = document.createElement('div');
   holder.hidden = true;
   document.body.append(holder);
@@ -82,7 +82,7 @@ export async function loadClipArt(look: Look): Promise<ClipArt> {
   }
 }
 
-const font = (size: number, weight = 600) => `${weight} ${size}px Inter, system-ui, sans-serif`;
+const font = (size: number, weight = 600) => `${weight} ${size}px "Inter Variable", system-ui, sans-serif`;
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines = [''];

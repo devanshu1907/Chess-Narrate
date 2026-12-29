@@ -1,5 +1,7 @@
 ---
+import '../styles/fonts.css';
 import '../styles/global.css';
+import interFont from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import Logo from '../components/Logo.astro';
 import { FOOTER, HEADER, isWithin } from '../data/siteMap';
 
@@ -62,10 +64,8 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 		<meta name="twitter:image" content={previewImage} />
 		<meta name="twitter:image:alt" content={previewAlt} />
 		
-		<!-- Google Fonts: Inter & JetBrains Mono -->
-		<link rel="preconnect" href="https://fonts.googleapis.com">
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+		<!-- The fonts are on this site (see fonts.css), because the page had to wait for Google's list of them. This is the one most text needs. -->
+		<link rel="preload" href={interFont} as="font" type="font/woff2" crossorigin />
 
 		<!-- Inline script to set theme early and avoid flash of unstyled content -->
 		<script is:inline>
@@ -88,8 +88,15 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 			}
 		</script>
 
-		<!-- Google tag (gtag.js) -->
-		<script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-W17ZH9SVK0"></script>
+		<!-- Google tag (gtag.js). It is fetched once the page has loaded, so it doesn't hold the page up. Until then, dataLayer keeps what it has to send. -->
+		<script is:inline>
+			addEventListener('load', () => {
+				const tag = document.createElement('script');
+				tag.async = true;
+				tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-W17ZH9SVK0';
+				document.head.append(tag);
+			});
+		</script>
 		<script is:inline>
 			window.dataLayer = window.dataLayer || [];
 			function gtag(){dataLayer.push(arguments);}
