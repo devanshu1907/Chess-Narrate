@@ -1,0 +1,227 @@
+---
+// The logo's opening animation: the king lands, the knight is drawn beside it, the name slides
+// out, and the whole logo flies to its place in the header. It plays once per visit, on the home
+// page only, and any key, click or scroll ends it early.
+import Logo from './Logo.astro';
+---
+
+<div id="intro" class="intro" aria-hidden="true" hidden>
+	<div class="backdrop"></div>
+	<div class="lockup">
+		<div class="slide">
+			<div class="badge">
+				<span class="wave"></span>
+				<span class="wave late"></span>
+				<Logo />
+			</div>
+		</div>
+		<span class="name">ChessNarrate<span class="dot">.</span></span>
+	</div>
+	<!-- A thick line along the knight, which uncovers it as if it were being drawn -->
+	<svg width="0" height="0" class="absolute">
+		<mask id="intro-knight" maskUnits="userSpaceOnUse" x="27" y="27" width="1200" height="1200">
+			<path class="pen" pathLength="1" d="M797 950L812 865L773 763L725 685L735 667L785 692L820 714L851 690L822 621L795 562L767 550L776 511L655 552" />
+		</mask>
+	</svg>
+</div>
+
+<script is:inline>
+	(() => {
+		const intro = document.getElementById('intro');
+		const isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let isFirst = true;
+		try {
+			isFirst = !sessionStorage.getItem('intro-played');
+			if (!isCalm && !document.hidden) sessionStorage.setItem('intro-played', '1');
+		} catch {
+			isFirst = false; // storage is blocked, so it would play on every visit to the page
+		}
+		// The guides link to #open, by someone who wants to get started
+		if (!isFirst || isCalm || document.hidden || location.hash) {
+			intro.remove();
+			return;
+		}
+		intro.hidden = false;
+
+		const SKIPS = ['pointerdown', 'keydown', 'wheel', 'touchmove'];
+		let isLeaving = false;
+
+		const leave = (duration) => {
+			if (isLeaving) return;
+			isLeaving = true;
+			clearTimeout(timer);
+			SKIPS.forEach((name) => removeEventListener(name, skip, true));
+			intro.style.pointerEvents = 'none';
+
+			const header = document.getElementById('site-logo');
+			const finish = () => {
+				if (header) header.style.visibility = '';
+				intro.remove();
+			};
+			const options = { duration, easing: 'cubic-bezier(0.65, 0, 0.2, 1)', fill: 'forwards' };
+			const fade = intro.querySelector('.backdrop').animate({ opacity: [1, 0] }, options);
+
+			const lockup = intro.querySelector('.lockup');
+			if (header) {
+				intro.classList.add('settled'); // a skipped intro flies from its last frame
+				const from = lockup.querySelector('.logo').getBoundingClientRect();
+				const to = header.querySelector('.logo').getBoundingClientRect();
+				const box = lockup.getBoundingClientRect();
+				const scale = to.width / from.width;
+				const x = to.left - box.left - (from.left - box.left) * scale;
+				const y = to.top - box.top - (from.top - box.top) * scale;
+				header.style.visibility = 'hidden';
+				lockup.animate({ transform: ['none', `translate(${x}px, ${y}px) scale(${scale})`] }, options);
+			}
+			fade.finished.then(finish, finish);
+		};
+
+		const skip = () => leave(300);
+		const timer = setTimeout(() => leave(700), 2350);
+		SKIPS.forEach((name) => addEventListener(name, skip, { capture: true, passive: true }));
+	})();
+</script>
+
+<style>
+	.intro {
+		--size: clamp(44px, 13vw, 96px); /* the logo's; the rest keeps the header's proportions to it */
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+	}
+	.intro[hidden] {
+		display: none;
+	}
+	.backdrop {
+		position: absolute;
+		inset: 0;
+		background: var(--color-brand-bg);
+	}
+
+	/* Header: a 24px logo, an 8px gap, and 18px text */
+	.lockup {
+		position: relative;
+		padding-left: calc(var(--size) * 4 / 3);
+		transform-origin: 0 0;
+		will-change: transform;
+	}
+	/* Waits for the logo to move out of its way */
+	.name {
+		display: block;
+		font-size: calc(var(--size) * 0.75);
+		line-height: calc(1.75 / 1.125);
+		font-weight: 600;
+		letter-spacing: -0.025em;
+		white-space: nowrap;
+		color: var(--color-brand-ink);
+		animation: name 0.45s 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	}
+	.dot {
+		display: inline-block;
+		color: var(--color-brand-accent);
+		transform-origin: 50% 80%;
+		animation: dot 0.35s 1.75s cubic-bezier(0.3, 1.8, 0.5, 1) both;
+	}
+
+	/* As wide as the lockup, so half of its width puts the logo in the middle until the name comes */
+	.slide {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		animation: slide 0.5s 1.1s cubic-bezier(0.65, 0, 0.2, 1) both;
+	}
+	.badge {
+		position: relative;
+		width: var(--size);
+		height: var(--size);
+		animation: badge 0.5s 1.1s cubic-bezier(0.65, 0, 0.2, 1) both;
+	}
+	.badge :global(.logo) {
+		position: relative;
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+	.badge :global(.disc) {
+		transform-origin: 627px 627px;
+		animation: disc 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+	}
+	.badge :global(.king) {
+		transform-origin: 595px 934px;
+		animation: king 0.6s 0.25s both;
+	}
+	.badge :global(.knight) {
+		mask: url(#intro-knight);
+	}
+	.pen {
+		fill: none;
+		stroke: #fff;
+		stroke-width: 64;
+		stroke-linejoin: round;
+		stroke-dasharray: 1 2;
+		animation: pen 0.55s 0.65s cubic-bezier(0.5, 0, 0.3, 1) both;
+	}
+
+	/* Sound waves, sent out as the king lands */
+	.wave {
+		position: absolute;
+		inset: 0;
+		border: 2px solid var(--color-brand-accent);
+		border-radius: 50%;
+		animation: wave 0.9s 0.55s cubic-bezier(0.1, 0.6, 0.3, 1) both;
+	}
+	.wave.late {
+		animation-delay: 0.7s;
+	}
+
+	.settled .name,
+	.settled .dot,
+	.settled .slide,
+	.settled .badge,
+	.settled .wave,
+	.settled .pen,
+	.settled :global(.disc),
+	.settled :global(.king) {
+		animation: none;
+	}
+	.settled .wave {
+		opacity: 0;
+	}
+
+	@keyframes disc {
+		from { transform: scale(0); }
+	}
+	@keyframes king {
+		0% { transform: translateY(-950px); animation-timing-function: cubic-bezier(0.6, 0, 1, 0.8); }
+		50% { transform: none; }
+		65% { transform: scale(1.12, 0.86); }
+		82% { transform: scale(0.97, 1.04); }
+		100% { transform: none; }
+	}
+	@keyframes pen {
+		from { stroke-dashoffset: 1; }
+		to { stroke-dashoffset: 0; }
+	}
+	@keyframes wave {
+		0% { transform: scale(0.95); opacity: 0; }
+		10% { opacity: 0.8; }
+		100% { transform: scale(2.4); opacity: 0; }
+	}
+	@keyframes slide {
+		from { transform: translateX(50%); }
+	}
+	@keyframes badge {
+		from { transform: translateX(-50%) scale(2.2); }
+	}
+	@keyframes name {
+		from { transform: translateX(-4%); clip-path: inset(0 100% 0 0); }
+		to { clip-path: inset(0 -5% 0 0); }
+	}
+	@keyframes dot {
+		from { transform: scale(0); }
+	}
+</style>

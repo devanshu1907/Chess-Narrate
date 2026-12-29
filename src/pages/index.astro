@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import Intro from '../components/Intro.astro';
 import ChessInterface, { HEADLINE } from '../components/ChessInterface';
 import { STYLE_MENU } from '../lib/styleList';
 import StoryGlowCard from '../components/StoryGlowCard';
@@ -16,6 +17,7 @@ const siteName = JSON.stringify({
 ---
 
 <Layout>
+	<Intro slot="intro" />
 	<section class="max-w-7xl w-full mx-auto flex flex-col gap-6 max-sm:-mt-6">
 		<ChessInterface styles={STYLE_MENU} client:only="react">
 			<!-- Shown until the board has loaded. It takes the same room, so the page doesn't jump. -->
