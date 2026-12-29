@@ -41,10 +41,6 @@ const server = http.createServer((req, res) => {
 
     res.statusCode = 200;
     res.setHeader('Content-Type', contentType);
-    
-    // Add COOP/COEP headers to support multi-threaded WASM
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
 
     const stream = fs.createReadStream(targetPath);
     stream.pipe(res);
