@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import Logo from '../components/Logo.astro';
+import { FOOTER, HEADER, isWithin } from '../data/siteMap';
 
 interface Props {
 	title?: string;
@@ -14,6 +15,7 @@ const {
 	isSharedGame = false,
 } = Astro.props;
 
+const isHere = (href: string) => (isWithin(Astro.url.pathname, href) ? 'page' as const : undefined);
 const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
 // The error pages are shown at whatever address was typed, so they have none of their own.
 const isErrorPage = /^\/(404|500)\b/.test(Astro.url.pathname);
@@ -127,11 +129,10 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 						ChessNarrate<span class="text-brand-accent">.</span>
 					</span>
 				</a>
-				<!-- Narrow phones have no room for every link. The hidden ones are also in the footer. -->
-				<nav class="flex items-center gap-3 sm:gap-4">
-					<a href="/stories" class="text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">Stories</a>
-					<a href="/about" class="max-[350px]:hidden text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">About</a>
-					<a href="/contact" class="max-[410px]:hidden text-xs font-mono text-brand-body hover:text-brand-ink transition-colors">Contact</a>
+				<nav aria-label="Main" class="flex items-center gap-3 sm:gap-4">
+					{HEADER.map(({ href, label }) => (
+						<a href={href} aria-current={isHere(href)} class="max-md:hidden text-xs font-mono text-brand-body hover:text-brand-ink aria-[current]:text-brand-ink aria-[current]:font-medium transition-colors">{label}</a>
+					))}
 					<!-- Theme Toggle Button -->
 					<button 
 						id="theme-toggle" 
@@ -148,6 +149,15 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 							<path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
 						</svg>
 					</button>
+					<!-- Phones have no room for the links, so they open from here -->
+					<details id="menu" class="md:hidden">
+						<summary class="list-none [&::-webkit-details-marker]:hidden px-2.5 py-1.5 rounded-sm border border-brand-hairline hover:bg-brand-canvas-soft2 text-xs font-mono text-brand-body hover:text-brand-ink transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden cursor-pointer">Menu</summary>
+						<div class="absolute right-0 top-full mt-3 w-52 rounded-md border border-brand-hairline bg-brand-canvas p-2 shadow-lvl5 flex flex-col">
+							{HEADER.map(({ href, label }) => (
+								<a href={href} aria-current={isHere(href)} class="min-h-11 px-3 flex items-center rounded-sm text-sm font-mono text-brand-body hover:text-brand-ink hover:bg-brand-canvas-soft2 aria-[current]:text-brand-ink aria-[current]:font-medium">{label}</a>
+							))}
+						</div>
+					</details>
 				</nav>
 			</div>
 		</header>
@@ -165,16 +175,25 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 					<p class="hidden sm:inline text-brand-hairline-strong">|</p>
 					<p>&copy; {new Date().getFullYear()} Devanshu Yadav. All rights reserved.</p>
 				</div>
-				<div class="flex flex-wrap gap-x-4 gap-y-2 justify-center text-[11px]">
-					<a href="/season" class="hover:text-brand-ink transition-colors">Your Season</a>
-					<a href="/learn" class="hover:text-brand-ink transition-colors">How It Works</a>
-					<a href="/about" class="hover:text-brand-ink transition-colors">About Us</a>
-					<a href="/contact" class="hover:text-brand-ink transition-colors">Contact</a>
-					<a href="/terms" class="hover:text-brand-ink transition-colors">Terms</a>
-					<a href="/privacy" class="hover:text-brand-ink transition-colors">Privacy Policy</a>
-				</div>
+				<nav aria-label="All pages" class="flex flex-wrap gap-x-4 gap-y-2 justify-center md:justify-end text-[11px]">
+					{FOOTER.map(({ href, label }) => <a href={href} aria-current={isHere(href)} class="hover:text-brand-ink aria-[current]:text-brand-ink transition-colors">{label}</a>)}
+				</nav>
 			</div>
 		</footer>
+
+		<script>
+			// The menu closes once a link is followed, and when the visitor turns to something else
+			const menu = document.getElementById('menu') as HTMLDetailsElement;
+			document.addEventListener('click', (event) => {
+				const target = event.target as Element;
+				if (!menu.contains(target) || target.closest('a')) menu.open = false;
+			});
+			menu.addEventListener('keydown', (event) => {
+				if (event.key !== 'Escape' || !menu.open) return;
+				menu.open = false;
+				menu.querySelector('summary')?.focus();
+			});
+		</script>
 
 		<!-- Script to handle Theme Toggling logic -->
 		<script>

@@ -7,7 +7,7 @@ import Layout from '../layouts/Layout.astro';
 	description="What the scores and move ratings mean, how to analyze a PGN with Stockfish in your browser, and answers to common questions about chess analysis."
 >
 	<section class="max-w-3xl w-full mx-auto flex flex-col gap-6 py-4">
-		<article class="flex flex-col gap-6 font-sans select-none">
+		<article class="flex flex-col gap-6 font-sans">
 			<header class="flex flex-col gap-2">
 				<a href="/" class="text-xs font-mono text-brand-accent hover:underline flex items-center gap-1.5 w-fit">
 					&larr; Back to Analysis Board
@@ -15,7 +15,7 @@ import Layout from '../layouts/Layout.astro';
 				<h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-brand-ink mt-2">
 					Chess Analysis with Stockfish & a Narrator
 				</h1>
-				<p class="text-xs font-mono text-brand-mute uppercase tracking-wider">
+				<p class="text-sm text-brand-mute">
 					Optimize Your Strategy & Decode Your Position
 				</p>
 			</header>
@@ -25,7 +25,7 @@ import Layout from '../layouts/Layout.astro';
 					ChessNarrate is a <strong>free chess analysis</strong> board with a narrator. A <strong>chess analysis engine</strong> gives you numbers, such as +1.5 or -2.4, but it doesn't say what they mean. Here, every move also gets a rating and a short comment in the voice you choose, and your browser can read it aloud. The comments are built in. If you add your own Gemini API key, Google's AI writes them instead.
 				</p>
 
-				<h2 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
+				<h2 class="text-lg font-semibold tracking-tight text-brand-ink mt-4 border-b border-brand-hairline pb-1.5">
 					An Interactive Chess Analysis Board
 				</h2>
 				<p>
@@ -35,7 +35,7 @@ import Layout from '../layouts/Layout.astro';
 					This is <strong>online chess analysis</strong> with nothing to install, no sign-up and no subscription. Stockfish runs on your own device. As you step through a game, the line chart shows how the winning chances moved, so you can see where you were ahead and where the game slipped away.
 				</p>
 
-				<h2 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
+				<h2 class="text-lg font-semibold tracking-tight text-brand-ink mt-4 border-b border-brand-hairline pb-1.5">
 					Play Chess Against the Computer
 				</h2>
 				<p>
@@ -45,14 +45,14 @@ import Layout from '../layouts/Layout.astro';
 					The Narrator comments on the moves as you play. With <strong>stockfish analysis</strong> running alongside, a slip is labeled as a mistake or a blunder soon after you make it, while you still remember why you played it.
 				</p>
 
-				<h2 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
+				<h2 class="text-lg font-semibold tracking-tight text-brand-ink mt-4 border-b border-brand-hairline pb-1.5">
 					Learn Chess Openings
 				</h2>
 				<p>
 					To <strong>learn chess openings</strong>, play the first moves on the board and watch how the score changes when you try something different. ChessNarrate names the opening, from a list of almost 3,900 kept by Lichess, and marks its moves as Book.
 				</p>
 
-				<h2 class="text-base font-semibold text-brand-ink mt-4 uppercase font-mono tracking-wide border-b border-brand-hairline pb-1.5">
+				<h2 class="text-lg font-semibold tracking-tight text-brand-ink mt-4 border-b border-brand-hairline pb-1.5">
 					Move Quality Classifications
 				</h2>
 				<p>
@@ -81,12 +81,12 @@ import Layout from '../layouts/Layout.astro';
 				<h2 class="text-2xl font-semibold tracking-tight text-brand-ink">
 					Frequently Asked Questions
 				</h2>
-				<p class="text-xs font-mono text-brand-mute uppercase tracking-wider">
+				<p class="text-sm text-brand-mute">
 					Learn More About Chess Analysis, Engine Evaluators, and ChessNarrate
 				</p>
 			</header>
 
-			<div class="flex flex-col gap-4 mt-2 select-none">
+			<div class="flex flex-col gap-4 mt-2">
 				<details class="group border border-brand-hairline rounded-md bg-brand-canvas p-4 transition-all duration-300 hover:border-brand-hairline-strong shadow-lvl2 [&_summary::-webkit-details-marker]:hidden">
 					<summary class="flex justify-between items-center font-sans font-semibold text-sm text-brand-ink cursor-pointer list-none">
 						<span>What do the numbers mean in chess analysis?</span>

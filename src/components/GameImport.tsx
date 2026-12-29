@@ -181,7 +181,7 @@ export default function GameImport({ inputId, samplePgn, initialGames, onPgn, on
         {error && (
           <p className="text-sm text-brand-danger bg-brand-danger/5 border border-brand-danger/20 rounded-sm p-3">{error}</p>
         )}
-        {games.length > 0 && <p className="text-xs text-brand-body">Latest games, newest first. Tap one to open it. The ones you open become <a href="/season" className="text-brand-accent underline underline-offset-2">your season</a>.</p>}
+        {games.length > 0 && <p className="text-xs text-brand-body">Latest games, newest first. Tap one to open it. The ones you open become <a href="/season/" className="text-brand-accent underline underline-offset-2">your season</a>.</p>}
       </div>
 
       {games.length > 0 && (

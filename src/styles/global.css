@@ -128,35 +128,31 @@ body {
     radial-gradient(at 80% 90%, rgba(249, 203, 40, 0.12) 0px, transparent 50%);
 }
 
-/* Stacked Shadow Elevation Levels */
+/* Stacked Shadow Elevation Levels. The line around a card is its border, not part of these. */
 .shadow-lvl1 {
-  box-shadow: 0 0 0 1px var(--color-brand-hairline);
+  box-shadow: none;
 }
 
 .shadow-lvl2 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 1px 1px rgba(0, 0, 0, 0.04), 
     0px 2px 2px rgba(0, 0, 0, 0.03);
 }
 
 .shadow-lvl3 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 2px 2px rgba(0, 0, 0, 0.03), 
     0px 8px 8px -8px rgba(0, 0, 0, 0.03);
 }
 
 .shadow-lvl4 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 2px 2px rgba(0, 0, 0, 0.03), 
     0px 8px 16px -4px rgba(0, 0, 0, 0.04);
 }
 
 .shadow-lvl5 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 1px 1px rgba(0, 0, 0, 0.02), 
     0px 8px 16px -4px rgba(0, 0, 0, 0.04), 
     0px 24px 32px -8px rgba(0, 0, 0, 0.05);
@@ -165,25 +161,21 @@ body {
 @media (prefers-color-scheme: dark) {
   :root:not(.light) .shadow-lvl2 {
     box-shadow: 
-      0 0 0 1px var(--color-brand-hairline),
       0px 1px 1px rgba(0, 0, 0, 0.3), 
       0px 2px 2px rgba(0, 0, 0, 0.2);
   }
   :root:not(.light) .shadow-lvl3 {
     box-shadow: 
-      0 0 0 1px var(--color-brand-hairline),
       0px 2px 2px rgba(0, 0, 0, 0.2), 
       0px 8px 8px -8px rgba(0, 0, 0, 0.2);
   }
   :root:not(.light) .shadow-lvl4 {
     box-shadow: 
-      0 0 0 1px var(--color-brand-hairline),
       0px 2px 2px rgba(0, 0, 0, 0.2), 
       0px 8px 16px -4px rgba(0, 0, 0, 0.25);
   }
   :root:not(.light) .shadow-lvl5 {
     box-shadow: 
-      0 0 0 1px var(--color-brand-hairline),
       0px 1px 1px rgba(0, 0, 0, 0.15), 
       0px 8px 16px -4px rgba(0, 0, 0, 0.2), 
       0px 24px 32px -8px rgba(0, 0, 0, 0.25);
@@ -192,25 +184,21 @@ body {
 
 .dark .shadow-lvl2 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 1px 1px rgba(0, 0, 0, 0.3), 
     0px 2px 2px rgba(0, 0, 0, 0.2);
 }
 .dark .shadow-lvl3 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 2px 2px rgba(0, 0, 0, 0.2), 
     0px 8px 8px -8px rgba(0, 0, 0, 0.2);
 }
 .dark .shadow-lvl4 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 2px 2px rgba(0, 0, 0, 0.2), 
     0px 8px 16px -4px rgba(0, 0, 0, 0.25);
 }
 .dark .shadow-lvl5 {
   box-shadow: 
-    0 0 0 1px var(--color-brand-hairline),
     0px 1px 1px rgba(0, 0, 0, 0.15), 
     0px 8px 16px -4px rgba(0, 0, 0, 0.2), 
     0px 24px 32px -8px rgba(0, 0, 0, 0.25);

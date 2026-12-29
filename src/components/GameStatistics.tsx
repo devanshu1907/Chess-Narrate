@@ -22,7 +22,7 @@ export default function GameStatistics({ game }: { game: GradedGame }) {
 
   return (
     <div className="mt-4 pt-4 border-t border-brand-hairline">
-      <h3 className="text-xs font-mono font-bold text-brand-ink mb-3 uppercase tracking-wider select-none">
+      <h3 className="text-sm font-semibold text-brand-ink mb-3 select-none">
         Game Statistics
       </h3>
       <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono items-center">

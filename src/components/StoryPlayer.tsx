@@ -826,7 +826,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                 Challenge accuracy: {totalChallenges > 0 ? `${correctGuesses}/${totalChallenges} (${Math.round((correctGuesses / totalChallenges) * 100)}%)` : 'No challenges attempted'}
               </p>
               <a
-                href="/stories"
+                href="/stories/"
                 className="mt-2 inline-block px-6 py-2 rounded-pill text-sm font-semibold bg-brand-primary text-brand-on-primary hover:opacity-90 transition-opacity mx-auto"
               >
                 Back to Stories
@@ -837,7 +837,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
           {/* Narrator Card */}
           <div className="bg-brand-canvas border border-brand-hairline rounded-md p-5 shadow-lvl2 flex flex-col gap-3">
             <div className="flex justify-between items-center select-none gap-2">
-              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink">
+              <h2 className="text-sm font-semibold text-brand-ink">
                 {isChallengeActive ? 'Challenge' : 'Narrator'}
               </h2>
               <div className="flex items-center gap-1.5">
@@ -899,7 +899,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
 
           {/* Moves History */}
           <div className="bg-brand-canvas border border-brand-hairline rounded-md p-4 shadow-lvl2 flex-grow">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink mb-3 select-none">
+            <h3 className="text-sm font-semibold text-brand-ink mb-3 select-none">
               Move Ledger
             </h3>
             <div className="max-h-[240px] overflow-y-auto pr-1">
@@ -979,7 +979,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
 
           {/* Accuracy & Stats Panel */}
           <div className="bg-brand-canvas border border-brand-hairline rounded-md p-4 shadow-lvl2">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink mb-3 select-none">
+            <h3 className="text-sm font-semibold text-brand-ink mb-3 select-none">
               Game Accuracy
             </h3>
             {/* Accuracy bars */}
@@ -988,7 +988,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
               <div className="flex items-center gap-3">
                 <div className="w-16 shrink-0">
                   <span className="text-[10px] font-mono text-brand-mute block">White</span>
-                  <span className="text-xl font-bold" style={{ color: '#f8fafc', textShadow: '0 0 8px rgba(255,255,255,0.3)' }}>
+                  <span className="text-xl font-bold" style={{ color: 'var(--color-brand-ink)' }}>
                     {story.whiteAccuracy}%
                   </span>
                 </div>
@@ -1008,7 +1008,7 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
               <div className="flex items-center gap-3">
                 <div className="w-16 shrink-0">
                   <span className="text-[10px] font-mono text-brand-mute block">Black</span>
-                  <span className="text-xl font-bold" style={{ color: '#94a3b8' }}>
+                  <span className="text-xl font-bold" style={{ color: 'var(--color-brand-body)' }}>
                     {story.blackAccuracy}%
                   </span>
                 </div>
@@ -1042,9 +1042,9 @@ export default function StoryPlayer({ story }: { story: StoryGame }) {
                       {symbol} {QUALITY_LABEL[q as MoveQuality] ?? q}
                     </span>
                     <div className="flex gap-2 font-mono text-[10px]">
-                      <span style={{ color: '#f8fafc' }}>{w}</span>
+                      <span style={{ color: 'var(--color-brand-ink)' }}>{w}</span>
                       <span className="text-brand-mute">/</span>
-                      <span style={{ color: '#94a3b8' }}>{b}</span>
+                      <span style={{ color: 'var(--color-brand-body)' }}>{b}</span>
                     </div>
                   </div>
                 </React.Fragment>

@@ -25,7 +25,7 @@ export default function NarratorBox({ className, personality, text, typedText, v
             <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${isSpeaking ? 'animate-ping bg-emerald-400' : 'bg-brand-accent'}`}></span>
             <span className={`relative inline-flex rounded-full h-2 w-2 ${isSpeaking ? 'bg-emerald-500' : 'bg-brand-accent'}`}></span>
           </div>
-          <h2 className="text-xs font-mono tracking-wider uppercase text-brand-ink font-bold">
+          <h2 className="text-sm text-brand-ink font-semibold">
             Narrator Panel
           </h2>
         </div>

@@ -11,7 +11,7 @@ export default defineConfig({
   integrations: [
     react(),
     sitemap({
-      filter: (page) => !page.includes('/404') && !page.includes('/500') && !page.endsWith('/g/') && !page.endsWith('/v/'),
+      filter: (page) => !page.includes('/404') && !page.includes('/500') && !page.endsWith('/g/') && !page.endsWith('/v/') && !page.includes('/evaluate-helper'), // that one is a local tool, not in the repository
     }),
     preloadIslands(),
   ],

@@ -151,7 +151,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
       {/* 2. AI Coach Review Summary */}
       <div className="border border-brand-hairline rounded-md p-4 bg-brand-canvas-soft2 flex flex-col gap-3">
         <div className="flex justify-between items-center select-none">
-          <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink">
+          <h3 className="text-sm font-semibold text-brand-ink">
             AI Coach Report Card
           </h3>
           {text && (
@@ -190,7 +190,7 @@ Please write a cohesive, engaging summary paragraph of about 80-120 words. Focus
 
       {/* 3. Key Moments Navigation */}
       <div className="flex-grow">
-        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-brand-ink mb-3 select-none">
+        <h3 className="text-sm font-semibold text-brand-ink mb-3 select-none">
           Key Moments ({keyMoments.length})
         </h3>
         {keyMoments.length > 0 ? (

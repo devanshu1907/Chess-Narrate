@@ -18,7 +18,7 @@ interface Props {
 // The board, the pieces, the narrator and the Gemini key
 export default function SettingsPanel({ look, personality, apiKey, useGemini, ttsStatus, ttsErrorMessage, onPersonality, onApiKey, onUseGemini }: Props) {
   return (
-    <div className="border border-brand-hairline bg-brand-canvas-soft2 rounded-md p-4 mb-4 flex flex-col gap-4 animate-fadeIn">
+    <div className="border border-brand-hairline bg-brand-canvas-soft2 rounded-md p-4 mt-8 mb-4 flex flex-col gap-4 animate-fadeIn">
       <h3 className="text-xs font-mono font-bold text-brand-ink border-b border-brand-hairline pb-1.5 select-none">
         Settings
       </h3>
