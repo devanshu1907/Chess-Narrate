@@ -112,6 +112,9 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 		</script>
 	</head>
 	<body class="bg-brand-bg text-brand-ink min-h-screen flex flex-col antialiased relative overflow-x-hidden">
+		<!-- First, so that it covers the page before anything else is drawn -->
+		<slot name="intro" />
+
 		<!-- Background Mesh Gradient -->
 		<div class="absolute top-0 left-0 w-full h-[65vh] mesh-gradient z-0 pointer-events-none"></div>
 
@@ -123,7 +126,7 @@ const previewAlt = "ChessNarrate: a chess board showing Paul Morphy's Opera Game
 		<!-- Header Navbar -->
 		<header class="h-16 border-b border-brand-hairline bg-brand-canvas/75 backdrop-blur-md sticky top-0 z-40 flex items-center px-4 md:px-8 shadow-lvl1">
 			<div class="max-w-7xl w-full mx-auto flex justify-between items-center relative z-10">
-				<a href="/" class="flex items-center gap-2 hover:opacity-90 transition-opacity">
+				<a id="site-logo" href="/" class="flex items-center gap-2 hover:opacity-90 transition-opacity">
 					<Logo />
 					<span class="font-sans font-semibold tracking-tight text-lg text-brand-ink">
 						ChessNarrate<span class="text-brand-accent">.</span>
