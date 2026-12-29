@@ -3,7 +3,7 @@ import { MEMORY } from '../data/memoryLines';
 import { LONGEST_LINE } from './check';
 import { commentate } from './commentary';
 import { GAME_NAMES, loadGame } from './fixtures/load';
-import { forgetGames, recall, remember, summarise, type Memories, type PlayedGame, type Summary } from './memory';
+import { forgetGames, recall, packHistory, remember, restoreHistory, summarise, type Memories, type PlayedGame, type Summary } from './memory';
 import type { Side } from './pgn';
 import { isLineOf, isOurLine } from './spokenLines';
 import { CLASSIC } from './style';
@@ -62,6 +62,62 @@ describe('remembering', () => {
       stored['chess-memory'] = text;
       expect(recall(game, now, undefined, NOW).recollections).toEqual([]);
     });
+});
+
+describe('taking the history to another browser', () => {
+  const moveToNewBrowser = (player = 'lichess:anna') => {
+    const file = packHistory(player);
+    stored = {};
+    return file;
+  };
+
+  it('brings back every game, and the player who was on screen', () => {
+    remember(summary('a', 3));
+    remember(summary('b', 2, { opponentRating: 1500, opening: 'Italian Game', hanging: [slip] }));
+    remember(summary('c', 1, { player: 'chesscom:anna' }));
+    const before = saved();
+    const file = moveToNewBrowser();
+    expect(restoreHistory(file)).toEqual({ added: 3, known: 0, dropped: 0, player: 'lichess:anna' });
+    expect(saved()).toEqual(before);
+  });
+
+  it('adds to what is there, and never counts a game twice', () => {
+    remember(summary('a', 3));
+    remember(summary('b', 2));
+    const file = moveToNewBrowser();
+    remember(summary('b', 2, { opponent: 'Cleo' }));
+    remember(summary('c', 1));
+    expect(restoreHistory(file)).toMatchObject({ added: 1, known: 1 });
+    expect(restoreHistory(file)).toMatchObject({ added: 0, known: 2 });
+    expect(saved().map(({ id, opponent }) => [id, opponent])).toEqual([['a', 'Ben'], ['b', 'Cleo'], ['c', 'Ben']]);
+
+    const { games, ...rest } = JSON.parse(file);
+    stored = {};
+    expect(restoreHistory(JSON.stringify({ ...rest, games: [...games, ...games] }))).toMatchObject({ added: 2 });
+  });
+
+  it('keeps the latest games when there are too many, and says how many were dropped', () => {
+    for (let i = 0; i < 200; i++) remember(summary(`old${i}`, 100 + i));
+    const file = moveToNewBrowser();
+    for (let i = 0; i < 50; i++) remember(summary(`new${i}`, i));
+    expect(restoreHistory(file)).toMatchObject({ added: 150, dropped: 50 });
+    expect(saved()).toHaveLength(200);
+    expect(saved().at(-1)!.id).toBe('new0');
+  });
+
+  it.each(['', 'null', '[]', '{"games": []}', '{"app": "chess-narrate-history"}', '{"app": "chess-narrate-history", "games": [null, {"id": "a"}]}'])(
+    'refuses %s and changes nothing', (text) => {
+      remember(summary('a', 1));
+      expect(restoreHistory(text)).toEqual({ problem: 'notHistory' });
+      expect(saved()).toHaveLength(1);
+    });
+
+  it('says so when the browser stores nothing', () => {
+    remember(summary('a', 1));
+    const file = moveToNewBrowser();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('full'); } });
+    expect(restoreHistory(file)).toEqual({ problem: 'notSaved' });
+  });
 });
 
 describe('recalling', () => {

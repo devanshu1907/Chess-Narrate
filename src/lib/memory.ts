@@ -49,7 +49,8 @@ export interface Memories {
 }
 
 const KEY = 'chess-memory';
-const MAX_GAMES = 200;
+export const MAX_GAMES = 200;
+const APP = 'chess-narrate-history'; // tells our files from others
 const RECENT = 9; // earlier games that still count as recent
 const FEWEST_GAMES = 3; // before it's worth saying how many were won
 const PIECES = ['n', 'b', 'r', 'q'];
@@ -75,11 +76,13 @@ function load(): Summary[] {
   }
 }
 
-function save(summaries: Summary[]) {
+// False if the browser won't keep it. Then the commentators just won't remember it.
+function save(summaries: Summary[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(summaries));
+    return true;
   } catch {
-    // The commentators just won't remember this one
+    return false;
   }
 }
 
@@ -118,16 +121,53 @@ export function summarise(game: BeatGame, played: PlayedGame, opening?: string, 
   };
 }
 
-// Adds a game, or replaces it if it was there. The games played longest ago go first when there are too many.
+// The games played longest ago go first when there are too many
+const newest = (summaries: Summary[]) => [...summaries].sort((a, b) => a.endedAt - b.endedAt).slice(-MAX_GAMES);
+
+// Adds a game, or replaces it if it was there
 export function remember(summary: Summary) {
   const others = load().filter(({ id, player }) => id !== summary.id || player !== summary.player);
-  save([...others, summary].sort((a, b) => a.endedAt - b.endedAt).slice(-MAX_GAMES));
+  save(newest([...others, summary]));
 }
 
 // Oldest first
 export const rememberedGames = () => load().sort((a, b) => a.endedAt - b.endedAt);
 
 export const forgetGames = (player: string) => save(load().filter((summary) => summary.player !== player));
+
+// The history as a file, to take to another browser. The player is the one whose season is on screen.
+export const packHistory = (player: string) => JSON.stringify({ app: APP, version: 1, player, games: load() });
+
+export type Restored =
+  | { problem: 'notHistory' | 'notSaved' }
+  | { added: number; known: number; dropped: number; player: string | null };
+
+// Adds the games in such a file to the ones here. A game that is here already stays as it is.
+export function restoreHistory(text: string): Restored {
+  let file: { app?: unknown; player?: unknown; games?: unknown } | null;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return { problem: 'notHistory' };
+  }
+  if (file?.app !== APP || !Array.isArray(file.games)) return { problem: 'notHistory' };
+
+  const keyOf = ({ id, player }: Summary) => `${player} ${id}`;
+  const here = new Map(load().map((summary) => [keyOf(summary), summary]));
+  const inFile = new Map(file.games.filter(isSummary).map((summary: Summary) => [keyOf(summary), summary]));
+  if (file.games.length && !inFile.size) return { problem: 'notHistory' };
+  const fresh = [...inFile].filter(([key]) => !here.has(key)).map(([, summary]) => summary);
+
+  const all = [...here.values(), ...fresh];
+  const kept = newest(all);
+  if (fresh.length && !save(kept)) return { problem: 'notSaved' };
+  return {
+    added: fresh.filter((summary) => kept.includes(summary)).length,
+    known: inFile.size - fresh.length,
+    dropped: all.length - kept.length,
+    player: kept.some(({ player }) => player === file.player) ? (file.player as string) : null,
+  };
+}
 
 const monthOf = (time: number) => new Date(time).getFullYear() * 12 + new Date(time).getMonth();
 
