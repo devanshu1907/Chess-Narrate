@@ -1,44 +1,42 @@
 import { Fragment } from 'react';
 import { countQualities } from '../lib/gameMoves';
 import type { GradedGame } from '../lib/grade';
+import { RATINGS, type Rating } from '../lib/quality';
+import QualityIcon from './QualityIcon';
 
-const CATEGORIES = [
-  { key: 'brilliant', label: 'Brilliant (!!)', colorClass: 'text-[#26c6da] font-extrabold' },
-  { key: 'best', label: 'Best Move (!)', colorClass: 'text-emerald-500 font-bold' },
-  { key: 'excellent', label: 'Excellent (★)', colorClass: 'text-[#66bb6a] font-bold' },
-  { key: 'good', label: 'Good Move (!)', colorClass: 'text-emerald-600 font-medium' },
-  { key: 'book', label: 'Book Move (📖)', colorClass: 'text-[#8b5a2b]' },
-  { key: 'only_move', label: 'Only Move (□)', colorClass: 'text-slate-400 font-semibold' },
-  { key: 'unclear', label: 'Unclear Position (∞)', colorClass: 'text-[#78909c]' },
-  { key: 'interesting', label: 'Interesting (!?)', colorClass: 'text-[#ec407a]' },
-  { key: 'dubious', label: 'Inaccuracy (?!)', colorClass: 'text-[#ab47bc]' },
-  { key: 'mistake', label: 'Mistake (?)', colorClass: 'text-amber-500' },
-  { key: 'blunder', label: 'Blunder (??)', colorClass: 'text-red-500 font-bold' },
+const GROUPS: Rating[][] = [
+  ['brilliant', 'only_move', 'best'],
+  ['excellent', 'good', 'book'],
+  ['interesting', 'dubious', 'mistake', 'blunder'],
 ];
 
 // How many moves of each kind both sides played
 export default function GameStatistics({ game }: { game: GradedGame }) {
   const { whiteStats, blackStats } = countQualities(game);
+  const count = (stats: typeof whiteStats, rating: Rating) => stats[rating] + (rating === 'excellent' ? stats.unclear : 0);
+  const number = (value: number) => (
+    <span className={`text-center tabular-nums ${value > 0 ? 'font-semibold text-brand-ink' : 'text-brand-mute'}`}>{value}</span>
+  );
 
   return (
     <div className="mt-4 pt-4 border-t border-brand-hairline">
-      <h3 className="text-sm font-semibold text-brand-ink mb-3 select-none">
-        Game Statistics
-      </h3>
-      <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono items-center">
-        <div className="text-left font-semibold text-brand-ink pl-1">White</div>
-        <div className="text-brand-body text-[10px] uppercase">Category</div>
-        <div className="text-right font-semibold text-brand-ink pr-1">Black</div>
-        
-        {CATEGORIES.map(({ key, label, colorClass }) => (
-          <Fragment key={key}>
-            <div className={`text-left pl-1 ${colorClass}`}>
-              {whiteStats[key as keyof typeof whiteStats]}
-            </div>
-            <div className="text-brand-body text-[10px]">{label}</div>
-            <div className={`text-right pr-1 ${colorClass}`}>
-              {blackStats[key as keyof typeof blackStats]}
-            </div>
+      <div className="grid grid-cols-[1fr_3rem_1.5rem_3rem] items-center gap-y-2 text-sm">
+        <h3 className="font-semibold text-brand-ink">Game Statistics</h3>
+        <span className="text-center text-xs text-brand-body">White</span>
+        <span />
+        <span className="text-center text-xs text-brand-body">Black</span>
+
+        {GROUPS.map((ratings) => (
+          <Fragment key={ratings[0]}>
+            <div className="col-span-4 border-t border-brand-hairline" />
+            {ratings.map((rating) => (
+              <Fragment key={rating}>
+                <span className="text-brand-body">{RATINGS[rating].label}</span>
+                {number(count(whiteStats, rating))}
+                <span aria-hidden="true" className="justify-self-center"><QualityIcon quality={rating} className="w-5 h-5" /></span>
+                {number(count(blackStats, rating))}
+              </Fragment>
+            ))}
           </Fragment>
         ))}
       </div>

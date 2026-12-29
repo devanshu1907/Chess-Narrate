@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Personality } from '../data/narratorLines';
 import type { gradeMove } from '../lib/grade';
+import QualityIcon from './QualityIcon';
 
 interface Props {
   className: string; // the page has one for phones and one for larger screens
@@ -111,7 +112,8 @@ export default function NarratorBox({ className, personality, text, verdict, isS
           {/* Dynamic move rating sub-label */}
           {verdict && (
             <div className="mt-2 text-xs font-mono flex items-center gap-1.5 select-none">
-              <span className={verdict.colorClass}>
+              <QualityIcon quality={verdict.quality} />
+              <span className="font-semibold text-brand-ink">
                 {verdict.label}
               </span>
               <span className="text-brand-body">

@@ -1,4 +1,5 @@
 // Move grading. No React and no engine in here, so every rule can be tested (see grade.test.ts).
+import { lookOf } from './quality';
 
 export type MoveQuality =
   | 'only_move' | 'brilliant' | 'blunder' | 'mistake' | 'dubious'
@@ -76,10 +77,7 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
   if (index < bookMoves && !isError && !isBrilliant) {
     return {
       quality: 'book' as const,
-      label: 'Book Move',
-      colorClass: 'text-[#8b5a2b] font-semibold',
-      badgeColor: 'bg-[#8b5a2b]',
-      icon: '📖',
+      label: lookOf('book').label,
       change: 0,
       lost: 0
     };
@@ -93,82 +91,34 @@ export function gradeMove(index: number, { moves, startFen, evalCache, bestMoves
   const isCheck = move.san.includes('+') || move.san.includes('#');
 
   let quality: MoveQuality = 'good';
-  let label = 'Good Move';
-  let colorClass = 'text-emerald-600 font-medium';
-  let badgeColor = 'bg-emerald-600/80';
-  let icon = '!';
 
   if (move.isOnlyMove) {
     quality = 'only_move';
-    label = 'Only Move';
-    colorClass = 'text-slate-400 font-semibold';
-    badgeColor = 'bg-slate-400';
-    icon = '□';
   } else if (isBrilliant) {
     quality = 'brilliant';
-    label = 'Brilliant';
-    colorClass = 'text-[#26c6da] font-extrabold';
-    badgeColor = 'bg-[#26c6da]';
-    icon = '!!';
   } else if (isError && lost >= BLUNDER) {
     quality = 'blunder';
-    label = 'Blunder';
-    colorClass = 'text-red-500 font-semibold';
-    badgeColor = 'bg-red-500';
-    icon = '??';
   } else if (isError && lost >= MISTAKE) {
     quality = 'mistake';
-    label = 'Mistake';
-    colorClass = 'text-amber-500 font-semibold';
-    badgeColor = 'bg-amber-500';
-    icon = '?';
   } else if (isError) {
     quality = 'dubious';
-    label = 'Inaccuracy';
-    colorClass = 'text-[#ab47bc] font-semibold';
-    badgeColor = 'bg-[#ab47bc]';
-    icon = '?!';
   } else if (isOnlyGoodMove) {
     quality = 'only_move';
-    label = 'Only Move';
-    colorClass = 'text-slate-400 font-semibold';
-    badgeColor = 'bg-slate-400';
-    icon = '□';
   } else if (!isBestMove && (isCheck || isCapture) && lost >= SPECULATIVE) {
     // Interesting: speculative move (check or capture) with some drop but complex
     quality = 'interesting';
-    label = 'Interesting';
-    colorClass = 'text-[#ec407a] font-semibold';
-    badgeColor = 'bg-[#ec407a]';
-    icon = '!?';
   } else if (Math.abs(score_curr) <= 100 && !isBestMove && Math.abs(lost) <= TINY) {
     quality = 'unclear';
-    label = 'Unclear Position';
-    colorClass = 'text-[#78909c] font-semibold';
-    badgeColor = 'bg-[#78909c]';
-    icon = '∞';
   } else if (!isBestMove && lost > 0 && lost <= TINY) {
     quality = 'excellent';
-    label = 'Excellent';
-    colorClass = 'text-[#66bb6a] font-semibold';
-    badgeColor = 'bg-[#66bb6a]';
-    icon = '★';
   } else if (isBestMove || lost <= 0) {
     quality = 'best';
-    label = 'Best Move';
-    colorClass = 'text-emerald-500 font-semibold';
-    badgeColor = 'bg-emerald-500';
-    icon = '!';
   } else {
     // Good Move fallback: a small slip, too cheap to be an inaccuracy
     quality = 'good';
-    label = 'Good Move';
-    colorClass = 'text-emerald-600 font-medium';
-    badgeColor = 'bg-emerald-600/80';
-    icon = '!';
   }
 
-  return { quality, label, colorClass, badgeColor, icon, change: change / 100, lost };
+  return { quality, label: lookOf(quality).label, change: change / 100, lost };
 }
 
 // The move to draw as an arrow after an error, or null if the move cost too little or was the engine's own choice.

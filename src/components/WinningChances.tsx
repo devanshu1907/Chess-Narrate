@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { turningPoint } from '../lib/beats';
 import { isWhiteMoveIn, labelIn, moveNumberIn } from '../lib/gameMoves';
 import { gradeMove, winChance, type GradedGame } from '../lib/grade';
+import QualityIcon from './QualityIcon';
 
 interface Props {
   game: GradedGame; // with at least one move
@@ -63,9 +64,7 @@ export default function WinningChances({ game, current, onJump }: Props) {
           style={{ left: `${turningPercent}%`, transform: `translateX(-${turningPercent}%)` }}
           className="relative flex items-center gap-1.5 h-7 max-sm:h-11 px-2 rounded-sm border border-brand-hairline-strong bg-brand-canvas hover:bg-brand-canvas-soft2 text-[11px] font-mono text-brand-ink whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:outline-hidden"
         >
-          <span aria-hidden="true" className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white ${turning.quality.badgeColor}`}>
-            {turning.quality.icon}
-          </span>
+          <QualityIcon quality={turning.quality.quality} />
           Turning point: {labelIn(game, turning.index)}
         </button>
       )}

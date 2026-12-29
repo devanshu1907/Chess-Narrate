@@ -1,5 +1,20 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import QualityIcon from '../components/QualityIcon';
+import { RATINGS, type Rating } from '../lib/quality';
+
+const RATING_GUIDE: [Rating, string][] = [
+	['brilliant', "A real sacrifice that is the best move or close to it, in a game that wasn't already won. These are rare."],
+	['only_move', "The only legal move, or the only one that wasn't a blunder."],
+	['best', "The engine's first choice, or a move that doesn't lower your winning chances. A first choice that turns out to lose 5 points or more is still marked down."],
+	['excellent', 'Not the first choice, but it costs you 1.5 points of winning chances or less.'],
+	['good', 'A small slip that costs you less than 5 points.'],
+	['book', 'Part of a known opening.'],
+	['interesting', 'A check or a capture that costs you 3 to 5 points, but sets problems.'],
+	['dubious', 'Costs you 5 to 10 points.'],
+	['mistake', 'Costs you 10 to 15 points.'],
+	['blunder', 'Costs you 15 points or more.'],
+];
 ---
 
 <Layout
@@ -49,25 +64,22 @@ import Layout from '../layouts/Layout.astro';
 					Learn Chess Openings
 				</h2>
 				<p>
-					To <strong>learn chess openings</strong>, play the first moves on the board and watch how the score changes when you try something different. ChessNarrate names the opening, from a list of almost 3,900 kept by Lichess, and marks its moves as Book.
+					To <strong>learn chess openings</strong>, play the first moves on the board and watch how the score changes when you try something different. ChessNarrate names the opening, from a list of almost 3,900 kept by Lichess, marks its moves as Book, and predicts the moves that usually come next.
 				</p>
 
 				<h2 class="text-lg font-semibold tracking-tight text-brand-ink mt-4 border-b border-brand-hairline pb-1.5">
 					Move Quality Classifications
 				</h2>
 				<p>
-					Each move gets a rating based on how much it changed your winning chances, a number from 0 to 100 worked out from the engine's score. These are some of them:
+					Each move gets a rating based on how much it changed your winning chances, a number from 0 to 100 worked out from the engine's score. These are the ratings, from best to worst:
 				</p>
-				<ul class="list-disc list-inside flex flex-col gap-1.5 pl-2 text-xs font-mono text-brand-body">
-					<li><strong class="text-[#26c6da]">Brilliant (!!)</strong>: A real sacrifice that is the best move or close to it, in a game that wasn't already won. These are rare.</li>
-					<li><strong class="text-emerald-500">Best Move (!)</strong>: The engine's first choice, or a move that doesn't lower your winning chances. A first choice that turns out to lose 5 points or more is still marked down.</li>
-					<li><strong class="text-[#66bb6a]">Excellent (★)</strong>: Not the first choice, but it costs you 1.5 points of winning chances or less.</li>
-					<li><strong class="text-emerald-600">Good Move (!)</strong>: A small slip that costs you less than 5 points.</li>
-					<li><strong class="text-slate-400">Only Move (□)</strong>: The only legal move, or the only one that wasn't a blunder.</li>
-					<li><strong class="text-[#78909c]">Unclear (∞)</strong>: The game is close to level and the move hardly changed the score.</li>
-					<li><strong class="text-[#ab47bc]">Inaccuracy (?!)</strong>: Costs you 5 to 10 points.</li>
-					<li><strong class="text-amber-500">Mistake (?)</strong>: Costs you 10 to 15 points.</li>
-					<li><strong class="text-red-500">Blunder (??)</strong>: Costs you 15 points or more.</li>
+				<ul class="flex flex-col gap-3 text-sm text-brand-body">
+					{RATING_GUIDE.map(([rating, meaning]) => (
+						<li class="flex items-start gap-3">
+							<span aria-hidden="true"><QualityIcon quality={rating} className="w-5 h-5" /></span>
+							<span><strong class="text-brand-ink">{RATINGS[rating].label}{RATINGS[rating].symbol && ` (${RATINGS[rating].symbol})`}</strong>: {meaning}</span>
+						</li>
+					))}
 				</ul>
 				<p class="mt-2 text-xs">
 					The game review counts the blunders (??), mistakes (?) and inaccuracies (?!) for each side, so you can see which moves to look at again. It also gives each side an accuracy out of 100, worked out with Lichess's published formula.
