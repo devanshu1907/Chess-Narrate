@@ -87,7 +87,7 @@ Create a production build and run the Node server:
 npm run build
 node server.js
 ```
-The server will start at `http://localhost:4321` and serve static files with COOP/COEP headers enabled.
+The server will start at `http://localhost:4321` and serve the static files.
 
 ---
 
@@ -126,7 +126,7 @@ The free voices cover about six broadcasts a day. For more, the Cloudflare accou
 An AI can freshen up the commentators' wording once per broadcast. It is off until you add a Gemini key as an encrypted secret called `GEMINI_API_KEY`, under **Variables and Secrets** on the same page; it needs the database above too. `src/lib/check.ts` compares every line with the written one, and a line that states anything else is thrown away. To judge it yourself, put your key in `GEMINI_API_KEY`, run `npm run check-polish` and read `polish-report.txt`: it holds 100 lines next to the written ones, and costs a few cents. It has a limit of 50 broadcasts a day, at about half a cent each: `POLISHES_A_DAY`. As a second safety net, set a spending limit in Google's own billing settings.
 
 > [!IMPORTANT]
-> **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers. They are already set in `public/_headers`, and a multi-threaded Stockfish build would need them:
+> **Cross-Origin Isolation Headers**: The single-threaded engine used now works without these HTTP headers, so the site doesn't send them: `Cross-Origin-Opener-Policy` often makes Lighthouse show an error instead of a Performance score (`NO_NAVSTART`). Only a multi-threaded Stockfish build would need them, in `public/_headers`:
 > ```text
 > Cross-Origin-Opener-Policy: same-origin
 > Cross-Origin-Embedder-Policy: require-corp
